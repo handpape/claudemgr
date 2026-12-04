@@ -8,3 +8,4 @@ anyhow = "1.0.105"
 dirs = "7.0.0"
 ratatui = "0.30"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
+similar = "2"

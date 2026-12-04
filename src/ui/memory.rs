@@ -64,7 +64,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         ]
     };
     frame.render_widget(
-        Paragraph::new(body).wrap(Wrap { trim: false }).block(panel(title, TEXT)),
+        Paragraph::new(body).wrap(Wrap { trim: false }).scroll((app.scroll[app.tab], 0)).block(panel(title, TEXT)),
         right,
     );
 }

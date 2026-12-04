@@ -1,8 +1,14 @@
 //! 화면 그리기. 레이아웃: 위 탭 줄 · 가운데 탭 본문 · 아래 키 안내.
 
-mod lists;
+mod common_lists;
+pub mod diff;
+mod items;
+mod mcp;
 mod memory;
+mod modal;
 mod overview;
+mod plugins;
+mod settings;
 
 use std::path::Path;
 
@@ -47,12 +53,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
     match app.tab {
         app::TAB_OVERVIEW => overview::draw(frame, body, app),
         app::TAB_MEMORY => memory::draw(frame, body, app),
-        app::TAB_PLUGINS => lists::plugins(frame, body, app),
-        app::TAB_ITEMS => lists::items(frame, body, app),
-        app::TAB_MCP => lists::mcp(frame, body, app),
-        _ => lists::settings(frame, body, app),
+        app::TAB_PLUGINS => plugins::draw(frame, body, app),
+        app::TAB_ITEMS => items::draw(frame, body, app),
+        app::TAB_MCP => mcp::draw(frame, body, app),
+        _ => settings::draw(frame, body, app),
     }
     draw_footer(frame, footer, app);
+    if let Some(modal) = &app.modal {
+        modal::draw(frame, modal);
+    }
 }
 
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
@@ -73,17 +82,25 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
-    let keys: &[(&str, &str)] = match app.tab {
-        app::TAB_OVERVIEW => &[("1-6", "탭"), ("r", "다시 읽기")],
-        app::TAB_PLUGINS | app::TAB_MCP => &[("1-6", "탭"), ("j/k", "이동"), ("r", "다시 읽기")],
-        _ => &[("1-6", "탭"), ("j/k", "이동"), ("e", "$EDITOR 로 열기"), ("r", "다시 읽기")],
-    };
+    let mut keys: Vec<(&str, &str)> = vec![("1-6", "탭")];
+    if app.tab != app::TAB_OVERVIEW {
+        keys.extend([("j/k", "이동"), ("J/K", "스크롤")]);
+    }
+    if matches!(app.tab, app::TAB_MEMORY | app::TAB_ITEMS | app::TAB_SETTINGS) {
+        keys.push(("e", "$EDITOR"));
+    }
+    keys.extend(crate::actions::hints(app));
+    if !app.history.is_empty() {
+        keys.push(("u", "되돌리기"));
+    }
     let mut left = vec![Span::raw(" ")];
     for (k, label) in keys {
         left.push(Span::styled(format!(" {k} "), Style::new().bg(BORDER).fg(TEXT)));
         left.push(Span::styled(format!(" {label}  "), fg(MUTED)));
     }
+    let running = app.jobs.running();
     let right = match &app.status {
+        None if running > 0 => vec![Span::styled(format!("⠋ 실행 중 {running} "), fg(YELLOW))],
         Some(msg) => vec![Span::styled(format!("{msg} "), fg(YELLOW))],
         None => vec![
             Span::styled(" q ", Style::new().bg(BORDER).fg(TEXT)),

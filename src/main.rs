@@ -1,4 +1,7 @@
+mod actions;
 mod app;
+mod fsops;
+mod jobs;
 mod model;
 mod scan;
 mod ui;
@@ -6,6 +9,7 @@ mod ui;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use ratatui::DefaultTerminal;
@@ -32,6 +36,10 @@ fn main() -> Result<()> {
 fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
+        if !event::poll(Duration::from_millis(200))? {
+            app.tick();
+            continue;
+        }
         let Event::Key(key) = event::read()? else { continue };
         if key.kind != KeyEventKind::Press {
             continue;
