@@ -1,6 +1,6 @@
 [package]
 name = "claudemgr"
-version = "0.1.0"
+version = "0.2.0"
 description = "Terminal app to view and manage Claude Code settings: CLAUDE.md, settings, plugins, skills, MCP, hooks"
 license = "MIT"
 repository = "https://github.com/handpape/claudemgr"
