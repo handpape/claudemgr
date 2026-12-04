@@ -162,7 +162,10 @@ fn rule_notes(st: &Setting) -> Vec<&'static str> {
             }
         }
         "env" | "hooks" | "enabledPlugins" => {
-            notes.push("키 단위로 합쳐 보여 줘요 (공식 문서에 합치기 방식 명시 없음)")
+            notes.push("키 단위로 합쳐 보여 줘요 (공식 문서에 합치기 방식 명시 없음)");
+            if st.key == "env" && st.layers.iter().any(|(s, _)| matches!(s, Source::Project | Source::Local)) {
+                notes.push("프로젝트 · 로컬의 env 는 폴더를 신뢰한 뒤에 적용돼요");
+            }
         }
         _ if st.layers.len() > 1 => notes.push("목록은 합치고, 단일 값은 우선순위가 높은 범위가 이겨요"),
         _ => {}

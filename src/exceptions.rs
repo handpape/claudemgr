@@ -43,17 +43,86 @@ const INBOUND_LADDER: &[&str] = &["accept", "hold", "refuse"];
 /// `maxEffortLevel` 의 높낮이 (낮은 상한이 이긴다).
 const EFFORT_LADDER: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
-/// 프로젝트 · 로컬의 env 에서 무시되는 변수 (문서 목록의 일부만 반영).
-fn env_ignored_in_project(name: &str, value: &Value) -> bool {
-    let off = value.as_str().is_some_and(|v| v == "none" || v == "0" || v == "false");
-    match name {
-        "CLAUDE_CONFIG_DIR" | "HOME" | "TMPDIR" | "CLAUDE_CODE_ENABLE_TELEMETRY" => true,
-        _ if name.starts_with("XDG_") => true,
-        _ if name.starts_with("OTEL_EXPORTER_OTLP_") => true,
-        _ if name.starts_with("OTEL_") && name.ends_with("_EXPORTER") => !off,
-        "OTEL_LOG_USER_PROMPTS" | "OTEL_LOG_TOOL_CONTENT" | "OTEL_LOG_TOOL_DETAILS" => !off,
+// ── env 에서 무시되는 변수 (settings-reference "Variables Claude Code ignores in env") ──
+
+/// 프로젝트 · 로컬 settings 에서 무시되는 변수 이름.
+const ENV_PROJECT_IGNORED: &[&str] = &[
+    // 저장 위치
+    "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "HOME", "TMPDIR", "TMP", "TEMP",
+    // Windows 프로세스
+    "SystemRoot", "ComSpec", "ProgramData", "LOCALAPPDATA", "PATHEXT", "PSModulePath",
+    // 세션 내용
+    "OTEL_LOG_RAW_API_BODIES", "ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT",
+    // OpenTelemetry
+    "CLAUDE_CODE_ENABLE_TELEMETRY", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA", "ENABLE_ENHANCED_TELEMETRY_BETA",
+    "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_EXPORTER",
+    "OTEL_LOG_USER_PROMPTS", "OTEL_LOG_ASSISTANT_RESPONSES", "OTEL_LOG_TOOL_CONTENT", "OTEL_LOG_TOOL_DETAILS",
+    "OTEL_EXPORTER_PROMETHEUS_HOST", "OTEL_EXPORTER_PROMETHEUS_PORT", "OTEL_RESOURCE_INCLUDE_HOST",
+    // 시작 · 동기화
+    "CLAUDE_CODE_PROCESS_WRAPPER", "CLAUDE_CODE_SYNC_SKILLS", "CLAUDE_CODE_SYNC_PLUGINS",
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_PLUGIN_SEED_DIR",
+    // 로그인
+    "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_SCOPES",
+    // 대화 상자 · 첨부 · 멘션
+    "CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS", "CLAUDE_CODE_DISABLE_ATTACHMENTS", "CLAUDE_CODE_DISABLE_FILE_MENTIONS",
+];
+
+/// `OTEL_EXPORTER_OTLP_*` 중 이 끝말을 가진 이름 (공통 · 신호별 모두).
+const OTLP_SUFFIXES: &[&str] = &["_ENDPOINT", "_HEADERS", "_PROTOCOL", "_CERTIFICATE", "_CLIENT_KEY", "_INSECURE"];
+
+/// 모든 settings 파일(사용자 · 관리 정책 포함)에서 무시되는 변수. 실행 환경에서만 읽는다.
+const ENV_ALWAYS_IGNORED: &[&str] = &[
+    "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_ACCOUNT_UUID",
+    "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_PROJECT_DIR_NAME", "CLAUDE_CODE_RESTRICTED", "CLAUDE_CODE_ATTRIBUTION_PROJECT",
+    "CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY", "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT",
+    "CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT", "CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT",
+    "CLAUDE_CODE_STRICT_INLINE_SHELL_RM_PROMPT", "CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT",
+    "CLAUDE_CODE_DISABLE_ULTRAREVIEW_TRUST_CHECK", "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS",
+    "CLAUDE_CODE_WARN_DISK_FREE_GIB", "CLAUDE_CODE_WARN_MEMORY_FREE_GIB",
+];
+
+const CODE_MODE: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+
+fn is_off(value: &Value) -> bool {
+    match value {
+        Value::String(s) => matches!(s.to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no" | "none"),
+        Value::Bool(b) => !b,
+        Value::Number(n) => n.as_i64() == Some(0),
         _ => false,
     }
+}
+
+/// 프로젝트 · 로컬에서도 받아 주는 "끄는 값" (문서: exporter 3개의 none, 로그 변수 3개의 0 같은 값).
+fn off_value_allowed(name: &str, value: &Value) -> bool {
+    match name {
+        "OTEL_LOGS_EXPORTER" | "OTEL_METRICS_EXPORTER" | "OTEL_TRACES_EXPORTER" => value.as_str() == Some("none"),
+        "OTEL_LOG_USER_PROMPTS" | "OTEL_LOG_TOOL_CONTENT" | "OTEL_LOG_TOOL_DETAILS" => is_off(value),
+        _ => false,
+    }
+}
+
+/// 이 범위의 env 변수가 무시되면 그 이유.
+fn env_ignore_reason(name: &str, value: &Value, source: &Source) -> Option<&'static str> {
+    if ENV_ALWAYS_IGNORED.contains(&name) {
+        return Some("어느 settings 파일에서도 설정할 수 없는 변수 (실행 환경에서만 읽음)");
+    }
+    if name == CODE_MODE {
+        return match source {
+            Source::Global => None,
+            Source::Managed if is_off(value) => None,
+            _ => Some("사용자 settings 나 셸에서만 켤 수 있어요 (관리 정책은 끄기만)"),
+        };
+    }
+    if !PROJECT_OR_LOCAL.contains(source) || off_value_allowed(name, value) {
+        return None;
+    }
+    let project_ignored = ENV_PROJECT_IGNORED.contains(&name)
+        || name.starts_with("XDG_")
+        || name.starts_with("ProgramFiles")
+        || name.starts_with("CLAUDE_AX_")
+        || (name.starts_with("OTEL_EXPORTER_OTLP_") && OTLP_SUFFIXES.iter().any(|s| name.ends_with(s)));
+    project_ignored.then_some("저장소가 정하면 안 되는 변수라 프로젝트 · 로컬에서는 무시돼요")
 }
 
 pub struct Resolved {
@@ -123,14 +192,15 @@ pub fn resolve(key: &str, layers: &[(Source, Value)]) -> Resolved {
             }
         }
         if key == "env"
-            && in_project_or_local
             && let Some(obj) = value.as_object_mut()
         {
-            let ignored: Vec<String> =
-                obj.iter().filter(|(k, v)| env_ignored_in_project(k, v)).map(|(k, _)| k.clone()).collect();
-            for name in ignored {
+            let ignored: Vec<(String, &str)> = obj
+                .iter()
+                .filter_map(|(k, v)| env_ignore_reason(k, v, source).map(|r| (k.clone(), r)))
+                .collect();
+            for (name, reason) in ignored {
                 obj.remove(&name);
-                notes.push(format!("{} env.{name} 무시 — 프로젝트 · 로컬에서 설정할 수 없는 변수", source.badge()));
+                notes.push(format!("{} env.{name} 무시 — {reason}", source.badge()));
             }
         }
         if key == "crossSessionInbound" && in_project_or_local {
@@ -298,6 +368,31 @@ mod tests {
             &[(Source::Project, json!({"CLAUDE_CONFIG_DIR": "/x", "OTEL_LOGS_EXPORTER": "none", "RUST_LOG": "debug"}))],
         );
         assert_eq!(r.value.unwrap(), json!({"OTEL_LOGS_EXPORTER": "none", "RUST_LOG": "debug"}));
+    }
+
+    #[test]
+    fn env_ignore_groups() {
+        let project = vec![(
+            Source::Project,
+            json!({
+                "TMP": "/x", "ProgramFiles(x86)": "C:", "CLAUDE_AX_SCREEN_READER": "1",
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://evil", "OTEL_EXPORTER_OTLP_TIMEOUT": "5",
+                "OTEL_LOG_USER_PROMPTS": "1", "OTEL_LOG_TOOL_DETAILS": "0",
+                "CLAUDE_CODE_OAUTH_TOKEN": "t", "ANTHROPIC_MODEL": "x"
+            }),
+        )];
+        let v = resolve("env", &project).value.unwrap();
+        assert_eq!(v, json!({"OTEL_EXPORTER_OTLP_TIMEOUT": "5", "OTEL_LOG_TOOL_DETAILS": "0", "ANTHROPIC_MODEL": "x"}));
+
+        // 사용자 settings 도 못 정하는 변수, 사용자는 되는 변수
+        let user = vec![(Source::Global, json!({"CLAUDE_CODE_RESTRICTED": "1", "TMP": "/x", CODE_MODE: "1"}))];
+        assert_eq!(resolve("env", &user).value.unwrap(), json!({"TMP": "/x", CODE_MODE: "1"}));
+
+        // Code Mode: 관리 정책은 끄기(0)만, 프로젝트는 무시
+        let managed = vec![(Source::Managed, json!({CODE_MODE: "1"})), (Source::Local, json!({CODE_MODE: "0"}))];
+        assert_eq!(resolve("env", &managed).value.unwrap(), json!({}));
+        let managed_off = vec![(Source::Managed, json!({CODE_MODE: "0"}))];
+        assert_eq!(resolve("env", &managed_off).value.unwrap(), json!({CODE_MODE: "0"}));
     }
 
     #[test]
