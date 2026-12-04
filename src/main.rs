@@ -1,5 +1,6 @@
 mod actions;
 mod app;
+mod exceptions;
 mod fsops;
 mod jobs;
 mod marketplace;

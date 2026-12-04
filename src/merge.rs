@@ -82,16 +82,15 @@ pub fn origin(layers: &[(Source, Value)], path: &[Seg], value: &Value) -> Origin
             .collect();
         return Origin { from, overridden: Vec::new() };
     }
+    // 최종 값과 같은 값을 가진 범위 중 가장 높은 곳이 이긴 범위 (보안 예외로 낮은 범위가 이길 수도 있다)
     let defined: Vec<&(Source, Value)> = layers.iter().filter(|(_, v)| get_path(v, path).is_some()).collect();
-    let Some(((winner, _), lower)) = defined.split_last() else {
-        return Origin { from: Vec::new(), overridden: Vec::new() };
-    };
-    let overridden = lower
+    let winner = defined.iter().rev().find(|(_, v)| get_path(v, path) == Some(value));
+    let overridden = defined
         .iter()
         .filter(|(_, v)| get_path(v, path) != Some(value))
         .map(|(s, _)| s.clone())
         .collect();
-    Origin { from: vec![winner.clone()], overridden }
+    Origin { from: winner.map(|(s, _)| s.clone()).into_iter().collect(), overridden }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::merge;
+use crate::exceptions;
 use crate::model::*;
 
 pub const MANAGED_DIR: &str = "/Library/Application Support/ClaudeCode";
@@ -124,7 +124,7 @@ fn scan_memory(claude: &Path, cwd: &Path) -> Vec<MemoryFile> {
 
 type RawSettings = Vec<(Source, Value)>;
 
-/// 우선순위가 낮은 것부터 읽어 Claude Code 규칙대로 합친다 (merge.rs).
+/// 우선순위가 낮은 것부터 읽어 Claude Code 규칙대로 합친다 (merge.rs, 예외는 exceptions.rs).
 fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>, RawSettings) {
     let files = [
         (Source::Global, claude.join("settings.json")),
@@ -134,7 +134,7 @@ fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>,
     ];
 
     let mut list = Vec::new();
-    let mut merged: Vec<Setting> = Vec::new();
+    let mut layered: Vec<(String, Vec<(Source, Value)>)> = Vec::new();
     let mut raw = Vec::new();
 
     for (source, path) in files {
@@ -149,17 +149,9 @@ fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>,
 
         if let Some(Value::Object(obj)) = &value {
             for (key, val) in obj {
-                if let Some(s) = merged.iter_mut().find(|s| &s.key == key) {
-                    s.value = merge::merge_value(&s.value, val, key, &source);
-                    s.source = source.clone();
-                    s.layers.push((source.clone(), val.clone()));
-                } else {
-                    merged.push(Setting {
-                        key: key.clone(),
-                        value: val.clone(),
-                        source: source.clone(),
-                        layers: vec![(source.clone(), val.clone())],
-                    });
+                match layered.iter_mut().find(|(k, _)| k == key) {
+                    Some((_, layers)) => layers.push((source.clone(), val.clone())),
+                    None => layered.push((key.clone(), vec![(source.clone(), val.clone())])),
                 }
             }
         }
@@ -167,6 +159,20 @@ fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>,
             raw.push((source, v));
         }
     }
+    let merged = layered
+        .into_iter()
+        .map(|(key, layers)| {
+            let r = exceptions::resolve(&key, &layers);
+            let highest = layers.last().map(|(s, _)| s.clone()).unwrap_or(Source::Global);
+            Setting {
+                source: r.decided_by.unwrap_or(highest),
+                value: r.value.unwrap_or(Value::Null),
+                notes: r.notes,
+                key,
+                layers,
+            }
+        })
+        .collect();
     (list, merged, raw)
 }
 
@@ -482,6 +488,10 @@ fn warnings(s: &Snapshot) -> Vec<String> {
     let mut w = Vec::new();
     if !s.memory.iter().any(|m| m.source == Source::Global && m.exists) {
         w.push("전역 CLAUDE.md 가 없어 모든 프로젝트 공통 규칙이 비어 있음".to_string());
+    }
+    let excepted = s.settings.iter().filter(|st| !st.notes.is_empty()).count();
+    if excepted > 0 {
+        w.push(format!("settings 키 {excepted}개에 보안 예외 · 무시된 값이 있음 (Settings 탭 ⚑)"));
     }
     let off = s.plugins.iter().filter(|p| !p.enabled).count();
     if off > 0 {

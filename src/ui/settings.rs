@@ -18,6 +18,7 @@ use super::common_lists::selectable_list;
 
 fn summary(v: &Value) -> String {
     match v {
+        Value::Null => "(무시됨)".into(),
         Value::Object(o) => format!("{{{} 키}}", o.len()),
         Value::Array(a) => format!("[{} 항목]", a.len()),
         other => {
@@ -43,6 +44,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         .map(|st| {
             ListItem::new(lr(
                 vec![
+                    Span::styled(if st.notes.is_empty() { "  " } else { "⚑ " }, fg(YELLOW)),
                     Span::styled(format!("{:<24}", st.key), fg(TEXT)),
                     Span::styled(summary(&st.value), fg(MUTED)),
                 ],
@@ -92,8 +94,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         for note in rule_notes(st) {
             lines.push(Line::styled(format!("· {note}"), fg(DIM)));
         }
+        for note in &st.notes {
+            lines.push(Line::styled(format!("⚑ {note}"), fg(YELLOW)));
+        }
         lines.push(Line::default());
-        tree(&st.value, &mut Vec::new(), 0, st, vw, &mut lines);
+        if st.value.is_null() {
+            lines.push(Line::styled("(적용되는 값 없음 — 모든 범위의 값이 무시돼요)", fg(DIM)));
+        } else {
+            tree(&st.value, &mut Vec::new(), 0, st, vw, &mut lines);
+        }
         frame.render_widget(
             Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((app.scroll[app.tab], 0)).block(panel(st.key.clone(), TEXT)),
             value_area,

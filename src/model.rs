@@ -84,12 +84,14 @@ pub struct SettingsFile {
 #[derive(Clone, Debug)]
 pub struct Setting {
     pub key: String,
-    /// 합친 결과
+    /// 합친 결과 (모든 범위의 값이 무시되면 Null)
     pub value: Value,
-    /// 이 키를 정의한 범위 중 우선순위가 가장 높은 곳
+    /// 최종 값을 정한 범위 (보안 예외가 적용되면 그 범위)
     pub source: Source,
     /// 이 키를 정의한 범위별 원래 값, 낮은 우선순위부터
     pub layers: Vec<(Source, Value)>,
+    /// 적용된 보안 예외 · 무시된 값 설명 (exceptions.rs)
+    pub notes: Vec<String>,
 }
 
 impl Setting {
