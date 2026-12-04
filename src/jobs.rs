@@ -39,7 +39,11 @@ pub struct Jobs {
 impl Default for Jobs {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Self { list: Vec::new(), tx, rx }
+        Self {
+            list: Vec::new(),
+            tx,
+            rx,
+        }
     }
 }
 
@@ -56,7 +60,10 @@ impl Jobs {
         let tx = self.tx.clone();
         thread::spawn(move || {
             let result = match argv.split_first() {
-                Some((cmd, args)) => Command::new(cmd).args(args).output().map_err(|e| e.to_string()),
+                Some((cmd, args)) => Command::new(cmd)
+                    .args(args)
+                    .output()
+                    .map_err(|e| e.to_string()),
                 None => Err("빈 명령".into()),
             };
             let _ = tx.send((id, result));
@@ -68,7 +75,9 @@ impl Jobs {
     pub fn poll(&mut self) -> Vec<Job> {
         let mut finished = Vec::new();
         while let Ok((id, result)) = self.rx.try_recv() {
-            let Some(job) = self.list.get_mut(id) else { continue };
+            let Some(job) = self.list.get_mut(id) else {
+                continue;
+            };
             match result {
                 Ok(out) => {
                     job.output = format!(
@@ -90,7 +99,10 @@ impl Jobs {
     }
 
     pub fn running(&self) -> usize {
-        self.list.iter().filter(|j| j.state == JobState::Running).count()
+        self.list
+            .iter()
+            .filter(|j| j.state == JobState::Running)
+            .count()
     }
 
     pub fn list(&self) -> &[Job] {

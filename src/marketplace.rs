@@ -73,10 +73,13 @@ pub fn load_catalog(claude: &Path) -> Catalog {
     let mut cat = Catalog::default();
     let known_path = claude.join("plugins/known_marketplaces.json");
     let Some(known) = read_json(&known_path) else {
-        cat.warnings.push(format!("{} 를 읽지 못했어요", known_path.display()));
+        cat.warnings
+            .push(format!("{} 를 읽지 못했어요", known_path.display()));
         return cat;
     };
-    let Some(map) = known.as_object() else { return cat };
+    let Some(map) = known.as_object() else {
+        return cat;
+    };
     for (market, info) in map {
         let dir = info
             .get("installLocation")
@@ -86,7 +89,9 @@ pub fn load_catalog(claude: &Path) -> Catalog {
         let manifest = dir.join(".claude-plugin/marketplace.json");
         match read_json(&manifest) {
             Some(v) => cat.plugins.extend(parse_marketplace(market, &dir, &v)),
-            None => cat.warnings.push(format!("{market}: marketplace.json 을 읽지 못했어요")),
+            None => cat
+                .warnings
+                .push(format!("{market}: marketplace.json 을 읽지 못했어요")),
         }
     }
     cat.plugins
@@ -96,8 +101,15 @@ pub fn load_catalog(claude: &Path) -> Catalog {
 
 pub fn parse_marketplace(market: &str, dir: &Path, v: &Value) -> Vec<MarketPlugin> {
     let mut out = Vec::new();
-    for p in v.get("plugins").and_then(Value::as_array).into_iter().flatten() {
-        let Some(name) = p.get("name").and_then(Value::as_str) else { continue };
+    for p in v
+        .get("plugins")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = p.get("name").and_then(Value::as_str) else {
+            continue;
+        };
         let s = |k: &str| p.get(k).and_then(Value::as_str).map(String::from);
         let source = p.get("source");
         let (local_dir, source_text) = match source {
@@ -111,7 +123,11 @@ pub fn parse_marketplace(market: &str, dir: &Path, v: &Value) -> Vec<MarketPlugi
                     .iter()
                     .find_map(|k| o.get(*k).and_then(Value::as_str))
                     .unwrap_or("");
-                let path = o.get("path").and_then(Value::as_str).map(|p| format!(" · {p}")).unwrap_or_default();
+                let path = o
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(|p| format!(" · {p}"))
+                    .unwrap_or_default();
                 (None, format!("{kind} {at}{path}"))
             }
             _ => (None, "?".into()),
@@ -134,16 +150,21 @@ pub fn parse_marketplace(market: &str, dir: &Path, v: &Value) -> Vec<MarketPlugi
 /// 마켓 항목과 (마켓 안에 있으면) 플러그인 폴더를 보고 훅 · MCP 유무를 짐작한다.
 fn components(entry: &Value, dir: Option<&Path>) -> Components {
     let manifest = dir.and_then(|d| read_json(&d.join(".claude-plugin/plugin.json")));
-    let field = |k: &str| entry.get(k).or_else(|| manifest.as_ref().and_then(|m| m.get(k)));
+    let field = |k: &str| {
+        entry
+            .get(k)
+            .or_else(|| manifest.as_ref().and_then(|m| m.get(k)))
+    };
     let lsp = field("lspServers").is_some();
 
-    let hooks = if field("hooks").is_some() || dir.is_some_and(|d| d.join("hooks/hooks.json").is_file()) {
-        Some(true)
-    } else if dir.is_some_and(Path::is_dir) {
-        Some(false)
-    } else {
-        None
-    };
+    let hooks =
+        if field("hooks").is_some() || dir.is_some_and(|d| d.join("hooks/hooks.json").is_file()) {
+            Some(true)
+        } else if dir.is_some_and(Path::is_dir) {
+            Some(false)
+        } else {
+            None
+        };
 
     let mut mcp: Option<Vec<String>> = None;
     let mut add = |v: &Value| {
@@ -176,13 +197,25 @@ pub fn installs(claude: &Path) -> Vec<(String, Install)> {
 
 pub fn parse_installs(v: &Value) -> Vec<(String, Install)> {
     let mut out = Vec::new();
-    for (id, entries) in v.get("plugins").and_then(Value::as_object).into_iter().flatten() {
+    for (id, entries) in v
+        .get("plugins")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         for e in entries.as_array().into_iter().flatten() {
             out.push((
                 id.clone(),
                 Install {
-                    scope: e.get("scope").and_then(Value::as_str).unwrap_or("user").to_string(),
-                    project: e.get("projectPath").and_then(Value::as_str).map(PathBuf::from),
+                    scope: e
+                        .get("scope")
+                        .and_then(Value::as_str)
+                        .unwrap_or("user")
+                        .to_string(),
+                    project: e
+                        .get("projectPath")
+                        .and_then(Value::as_str)
+                        .map(PathBuf::from),
                 },
             ));
         }
@@ -193,8 +226,15 @@ pub fn parse_installs(v: &Value) -> Vec<(String, Install)> {
 /// 이 폴더에서 보이는 설치 기록 하나를 고른다: 사용자 전역이거나 이 프로젝트의 것.
 pub fn install_for<'a>(all: &'a [(String, Install)], id: &str, cwd: &Path) -> Option<&'a Install> {
     let mine = |i: &&Install| i.project.as_deref().is_none_or(|p| p == cwd);
-    let list: Vec<&Install> = all.iter().filter(|(k, _)| k == id).map(|(_, i)| i).collect();
-    list.iter().copied().find(|i| mine(i) && i.scope != "user").or_else(|| list.iter().copied().find(mine))
+    let list: Vec<&Install> = all
+        .iter()
+        .filter(|(k, _)| k == id)
+        .map(|(_, i)| i)
+        .collect();
+    list.iter()
+        .copied()
+        .find(|i| mine(i) && i.scope != "user")
+        .or_else(|| list.iter().copied().find(mine))
 }
 
 // ── 명령 ──────────────────────────────────────────────────
@@ -205,7 +245,12 @@ fn argv(parts: &[&str]) -> Vec<String> {
 
 /// `claude plugin enable|disable <id>` — 범위는 CLI 의 auto-detect 에 맡긴다.
 pub fn toggle_argv(id: &str, enable: bool) -> Vec<String> {
-    argv(&["claude", "plugin", if enable { "enable" } else { "disable" }, id])
+    argv(&[
+        "claude",
+        "plugin",
+        if enable { "enable" } else { "disable" },
+        id,
+    ])
 }
 
 /// `claude plugin update <id> [--scope s]`
@@ -235,9 +280,18 @@ mod tests {
 
     #[test]
     fn argv_shapes() {
-        assert_eq!(toggle_argv("a@m", true), ["claude", "plugin", "enable", "a@m"]);
-        assert_eq!(toggle_argv("a@m", false), ["claude", "plugin", "disable", "a@m"]);
-        assert_eq!(update_argv("a@m", None), ["claude", "plugin", "update", "a@m"]);
+        assert_eq!(
+            toggle_argv("a@m", true),
+            ["claude", "plugin", "enable", "a@m"]
+        );
+        assert_eq!(
+            toggle_argv("a@m", false),
+            ["claude", "plugin", "disable", "a@m"]
+        );
+        assert_eq!(
+            update_argv("a@m", None),
+            ["claude", "plugin", "update", "a@m"]
+        );
         assert_eq!(
             update_argv("a@m", Some("project")),
             ["claude", "plugin", "update", "a@m", "--scope", "project"]
@@ -274,7 +328,14 @@ mod tests {
         assert_eq!(list[0].id(), "withhooks@m");
         assert_eq!(list[0].components.hooks, Some(true));
         assert_eq!(list[0].components.mcp, Some(vec!["db".to_string()]));
-        assert_eq!(list[1].components, Components { hooks: Some(false), mcp: Some(vec![]), lsp: false });
+        assert_eq!(
+            list[1].components,
+            Components {
+                hooks: Some(false),
+                mcp: Some(vec![]),
+                lsp: false
+            }
+        );
         assert_eq!(list[2].components, Components::default());
         assert_eq!(list[2].source_text, "github o/r");
         assert!(list[3].components.lsp);
@@ -288,8 +349,14 @@ mod tests {
             "b@m": [{"scope": "local", "projectPath": "/other"}]
         }});
         let all = parse_installs(&v);
-        assert_eq!(install_for(&all, "a@m", Path::new("/p")).unwrap().scope, "project");
-        assert_eq!(install_for(&all, "a@m", Path::new("/q")).unwrap().scope, "user");
+        assert_eq!(
+            install_for(&all, "a@m", Path::new("/p")).unwrap().scope,
+            "project"
+        );
+        assert_eq!(
+            install_for(&all, "a@m", Path::new("/q")).unwrap().scope,
+            "user"
+        );
         assert!(install_for(&all, "b@m", Path::new("/p")).is_none());
         assert!(install_for(&all, "c@m", Path::new("/p")).is_none());
     }

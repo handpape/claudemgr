@@ -72,22 +72,36 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     for (i, title) in TABS.iter().enumerate() {
         let text = format!(" {} {title} ", i + 1);
         spans.push(if i == app.tab {
-            Span::styled(text, Style::new().bg(ACCENT).fg(INK).add_modifier(Modifier::BOLD))
+            Span::styled(
+                text,
+                Style::new().bg(ACCENT).fg(INK).add_modifier(Modifier::BOLD),
+            )
         } else {
             Span::styled(text, fg(TEXT))
         });
     }
-    let right = vec![Span::styled(format!("{} ", tilde(&app.cwd, &app.snap.home)), fg(MUTED))];
+    let right = vec![Span::styled(
+        format!("{} ", tilde(&app.cwd, &app.snap.home)),
+        fg(MUTED),
+    )];
     frame.render_widget(Paragraph::new(lr(spans, right, area.width)), area);
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     let editing = app.memory_editor.is_some();
-    let mut keys: Vec<(&str, &str)> = if editing { Vec::new() } else { vec![("1-6", "탭")] };
+    let mut keys: Vec<(&str, &str)> = if editing {
+        Vec::new()
+    } else {
+        vec![("1-6", "탭")]
+    };
     if app.tab != app::TAB_OVERVIEW && !editing {
         keys.extend([("j/k", "이동"), ("J/K", "스크롤")]);
     }
-    if matches!(app.tab, app::TAB_MEMORY | app::TAB_ITEMS | app::TAB_SETTINGS) && !editing {
+    if matches!(
+        app.tab,
+        app::TAB_MEMORY | app::TAB_ITEMS | app::TAB_SETTINGS
+    ) && !editing
+    {
         keys.push(("e", "$EDITOR"));
     }
     keys.extend(crate::actions::hints(app));
@@ -96,7 +110,10 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     }
     let mut left = vec![Span::raw(" ")];
     for (k, label) in keys {
-        left.push(Span::styled(format!(" {k} "), Style::new().bg(BORDER).fg(TEXT)));
+        left.push(Span::styled(
+            format!(" {k} "),
+            Style::new().bg(BORDER).fg(TEXT),
+        ));
         left.push(Span::styled(format!(" {label}  "), fg(MUTED)));
     }
     let running = app.jobs.running();

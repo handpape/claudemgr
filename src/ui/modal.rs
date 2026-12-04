@@ -44,7 +44,11 @@ pub fn draw(frame: &mut Frame, modal: &Modal) {
 fn centered(area: Rect, max_width: u16, height: u16) -> Rect {
     let w = max_width.min(area.width.saturating_sub(4));
     let h = height.min(area.height.saturating_sub(2));
-    let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(area);
-    let [cell] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
+    let [row] = Layout::vertical([Constraint::Length(h)])
+        .flex(Flex::Center)
+        .areas(area);
+    let [cell] = Layout::horizontal([Constraint::Length(w)])
+        .flex(Flex::Center)
+        .areas(row);
     cell
 }

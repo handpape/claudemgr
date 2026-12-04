@@ -21,8 +21,12 @@ use crate::model::Source;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let log_h = app.jobs.list().len().clamp(1, 5) as u16 + 2;
-    let [switch, body, log] =
-        Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(log_h)]).areas(area);
+    let [switch, body, log] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(log_h),
+    ])
+    .areas(area);
     draw_switch(frame, switch, app);
     if app.plugins.browse {
         draw_browse(frame, body, app);
@@ -38,7 +42,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
 fn draw_switch(frame: &mut Frame, area: Rect, app: &App) {
     let seg = |text: &str, on: bool| {
         if on {
-            Span::styled(format!(" {text} "), Style::new().bg(BLUE).fg(INK).add_modifier(Modifier::BOLD))
+            Span::styled(
+                format!(" {text} "),
+                Style::new().bg(BLUE).fg(INK).add_modifier(Modifier::BOLD),
+            )
         } else {
             Span::styled(format!(" {text} "), fg(MUTED))
         }
@@ -67,8 +74,15 @@ fn draw_browse(frame: &mut Frame, area: Rect, app: &App) {
             let installed = is_installed(app, &p.id());
             let c = &p.components;
             Row::new(vec![
-                Cell::from(if installed { Span::styled("✓", fg(GREEN)) } else { Span::raw(" ") }),
-                Cell::from(Span::styled(p.name.clone(), fg(if installed { GREEN } else { TEXT }))),
+                Cell::from(if installed {
+                    Span::styled("✓", fg(GREEN))
+                } else {
+                    Span::raw(" ")
+                }),
+                Cell::from(Span::styled(
+                    p.name.clone(),
+                    fg(if installed { GREEN } else { TEXT }),
+                )),
                 Cell::from(Span::styled(p.market.clone(), fg(MUTED))),
                 Cell::from(Span::styled(p.category.clone(), fg(PURPLE))),
                 Cell::from(match c.hooks {
@@ -93,14 +107,22 @@ fn draw_browse(frame: &mut Frame, area: Rect, app: &App) {
     ];
     let mut title = format!("찾아보기 {}/{}", visible.len(), st.catalog.plugins.len());
     if st.typing || !st.filter.is_empty() {
-        title.push_str(&format!(" · / {}{}", st.filter, if st.typing { "▏" } else { "" }));
+        title.push_str(&format!(
+            " · / {}{}",
+            st.filter,
+            if st.typing { "▏" } else { "" }
+        ));
     }
     let table = Table::new(rows, widths)
         .header(header)
         .block(panel(title, BLUE))
         .row_highlight_style(Style::new().bg(SEL_BG))
         .highlight_symbol("▸ ");
-    let mut state = TableState::default().with_selected(if visible.is_empty() { None } else { Some(st.sel) });
+    let mut state = TableState::default().with_selected(if visible.is_empty() {
+        None
+    } else {
+        Some(st.sel)
+    });
     frame.render_stateful_widget(table, list, &mut state);
 
     let mut info: Vec<Line> = Vec::new();
@@ -109,7 +131,11 @@ fn draw_browse(frame: &mut Frame, area: Rect, app: &App) {
             info.push(kv("ID", p.id()));
             info.push(kv(
                 "상태",
-                if is_installed(app, &p.id()) { "설치됨" } else { "설치 안 됨" },
+                if is_installed(app, &p.id()) {
+                    "설치됨"
+                } else {
+                    "설치 안 됨"
+                },
             ));
             info.push(kv("분류", p.category.clone()));
             if let Some(v) = &p.version {
@@ -127,8 +153,14 @@ fn draw_browse(frame: &mut Frame, area: Rect, app: &App) {
             info.push(Line::styled("⏎ 범위를 고르고 설치", fg(DIM)));
         }
         None if st.catalog.plugins.is_empty() => {
-            info.push(Line::styled("알려진 마켓플레이스가 없거나 읽지 못했어요.", fg(MUTED)));
-            info.push(Line::styled("claude plugin marketplace add <source> 로 추가할 수 있어요.", fg(DIM)));
+            info.push(Line::styled(
+                "알려진 마켓플레이스가 없거나 읽지 못했어요.",
+                fg(MUTED),
+            ));
+            info.push(Line::styled(
+                "claude plugin marketplace add <source> 로 추가할 수 있어요.",
+                fg(DIM),
+            ));
         }
         None => info.push(Line::styled("필터에 맞는 플러그인이 없어요", fg(MUTED))),
     }
@@ -137,7 +169,9 @@ fn draw_browse(frame: &mut Frame, area: Rect, app: &App) {
     }
     let name = st.selected().map(|p| p.name.clone()).unwrap_or_default();
     frame.render_widget(
-        Paragraph::new(info).wrap(Wrap { trim: false }).block(panel(name, TEXT)),
+        Paragraph::new(info)
+            .wrap(Wrap { trim: false })
+            .block(panel(name, TEXT)),
         detail,
     );
 }
@@ -163,26 +197,47 @@ fn draw_jobs(frame: &mut Frame, area: Rect, app: &App) {
                 Span::styled(format!("{mark} "), bold(color)),
                 Span::styled(format!("{:<18} ", j.label), fg(TEXT)),
                 Span::styled(format!("$ {}  ", j.command_line()), fg(MUTED)),
-                Span::styled(tail, fg(if matches!(j.state, JobState::Failed(_)) { RED } else { DIM })),
+                Span::styled(
+                    tail,
+                    fg(if matches!(j.state, JobState::Failed(_)) {
+                        RED
+                    } else {
+                        DIM
+                    }),
+                ),
             ])
         })
         .collect();
     if lines.is_empty() {
-        lines.push(Line::styled("아직 실행한 명령이 없어요. 끝나면 목록을 자동으로 다시 읽어요.", fg(DIM)));
+        lines.push(Line::styled(
+            "아직 실행한 명령이 없어요. 끝나면 목록을 자동으로 다시 읽어요.",
+            fg(DIM),
+        ));
     }
     let running = app.jobs.running();
-    let title = if running > 0 { format!("작업 기록 · 실행 중 {running}") } else { "작업 기록".into() };
+    let title = if running > 0 {
+        format!("작업 기록 · 실행 중 {running}")
+    } else {
+        "작업 기록".into()
+    };
     frame.render_widget(Paragraph::new(lines).block(panel(title, YELLOW)), area);
 }
 
 fn last_line(out: &str) -> String {
-    out.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string()
+    out.lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 fn draw_scope_pick(frame: &mut Frame, sel: usize, app: &App) {
     let name = app.plugins.selected().map(|p| p.id()).unwrap_or_default();
     let h = SCOPES.len() as u16 + 4;
-    let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(frame.area());
+    let [row] = Layout::vertical([Constraint::Length(h)])
+        .flex(Flex::Center)
+        .areas(frame.area());
     let [cell] = Layout::horizontal([Constraint::Length(64.min(frame.area().width))])
         .flex(Flex::Center)
         .areas(row);
@@ -197,7 +252,11 @@ fn draw_scope_pick(frame: &mut Frame, sel: usize, app: &App) {
         .enumerate()
         .map(|(i, s)| {
             let key = &s[..1];
-            let style = if i == sel { Style::new().bg(SEL_BG).fg(TEXT) } else { fg(TEXT) };
+            let style = if i == sel {
+                Style::new().bg(SEL_BG).fg(TEXT)
+            } else {
+                fg(TEXT)
+            };
             Line::from(vec![
                 Span::styled(if i == sel { "▸ " } else { "  " }, fg(BLUE)),
                 Span::styled(format!("{key} "), fg(YELLOW)),
@@ -214,24 +273,46 @@ fn draw_scope_pick(frame: &mut Frame, sel: usize, app: &App) {
 fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
     let s = &app.snap;
     let table_h = s.plugins.len() as u16 + 3;
-    let [top, bottom] = Layout::vertical([Constraint::Length(table_h), Constraint::Min(0)]).areas(area);
+    let [top, bottom] =
+        Layout::vertical([Constraint::Length(table_h), Constraint::Min(0)]).areas(area);
 
-    let header = Row::new(["", "이름", "마켓플레이스", "버전", "skill", "cmd", "agent", "hook", "MCP"])
-        .style(fg(MUTED));
+    let header = Row::new([
+        "",
+        "이름",
+        "마켓플레이스",
+        "버전",
+        "skill",
+        "cmd",
+        "agent",
+        "hook",
+        "MCP",
+    ])
+    .style(fg(MUTED));
     let rows: Vec<Row> = s
         .plugins
         .iter()
         .map(|p| {
             Row::new(vec![
-                Cell::from(Span::styled(if p.enabled { "●" } else { "○" }, fg(if p.enabled { GREEN } else { DIM }))),
+                Cell::from(Span::styled(
+                    if p.enabled { "●" } else { "○" },
+                    fg(if p.enabled { GREEN } else { DIM }),
+                )),
                 Cell::from(p.name.clone()),
                 Cell::from(Span::styled(p.marketplace.clone(), fg(MUTED))),
                 Cell::from(p.version.clone()),
                 dot_or(p.skills),
                 dot_or(p.commands),
                 dot_or(p.agents),
-                Cell::from(if p.has_hooks { Span::styled("✓", fg(YELLOW)) } else { Span::styled("·", fg(DIM)) }),
-                Cell::from(if p.mcp.is_empty() { Span::styled("·", fg(DIM)) } else { Span::raw(p.mcp.join(",")) }),
+                Cell::from(if p.has_hooks {
+                    Span::styled("✓", fg(YELLOW))
+                } else {
+                    Span::styled("·", fg(DIM))
+                }),
+                Cell::from(if p.mcp.is_empty() {
+                    Span::styled("·", fg(DIM))
+                } else {
+                    Span::raw(p.mcp.join(","))
+                }),
             ])
         })
         .collect();
@@ -249,13 +330,18 @@ fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
     let enabled = s.plugins.iter().filter(|p| p.enabled).count();
     let table = Table::new(rows, widths)
         .header(header)
-        .block(panel(format!("설치된 플러그인 {} · 켜짐 {enabled}", s.plugins.len()), BLUE))
+        .block(panel(
+            format!("설치된 플러그인 {} · 켜짐 {enabled}", s.plugins.len()),
+            BLUE,
+        ))
         .row_highlight_style(Style::new().bg(SEL_BG))
         .highlight_symbol("▸ ");
     let mut state = TableState::default().with_selected(Some(app.selected()));
     frame.render_stateful_widget(table, top, &mut state);
 
-    let Some(p) = s.plugins.get(app.selected()) else { return };
+    let Some(p) = s.plugins.get(app.selected()) else {
+        return;
+    };
     let [comp, detail] = Layout::horizontal([Constraint::Length(44), Constraint::Min(0)])
         .spacing(1)
         .areas(bottom);
@@ -273,7 +359,11 @@ fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
         })
         .collect();
     let comp_body = if lines.is_empty() {
-        let why = if p.enabled { "스킬 · 명령 · 에이전트 없음" } else { "꺼진 플러그인은 구성 요소를 읽지 않아요" };
+        let why = if p.enabled {
+            "스킬 · 명령 · 에이전트 없음"
+        } else {
+            "꺼진 플러그인은 구성 요소를 읽지 않아요"
+        };
         vec![Line::styled(why, fg(DIM))]
     } else {
         lines
@@ -288,16 +378,34 @@ fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
         kv("상태", if p.enabled { "켜짐" } else { "꺼짐" }),
         kv("버전", p.version.clone()),
         kv("경로", tilde(&p.path, &s.home)),
-        kv("MCP", if p.mcp.is_empty() { "없음".into() } else { p.mcp.join(", ") }),
-        kv("훅", if p.has_hooks { "있음 (hooks/hooks.json)" } else { "없음" }),
+        kv(
+            "MCP",
+            if p.mcp.is_empty() {
+                "없음".into()
+            } else {
+                p.mcp.join(", ")
+            },
+        ),
+        kv(
+            "훅",
+            if p.has_hooks {
+                "있음 (hooks/hooks.json)"
+            } else {
+                "없음"
+            },
+        ),
         Line::default(),
     ];
     info.push(Line::styled(
-        p.description.clone().unwrap_or_else(|| "(plugin.json 에 설명 없음)".into()),
+        p.description
+            .clone()
+            .unwrap_or_else(|| "(plugin.json 에 설명 없음)".into()),
         fg(MUTED),
     ));
     frame.render_widget(
-        Paragraph::new(info).wrap(Wrap { trim: false }).block(panel(p.name.clone(), TEXT)),
+        Paragraph::new(info)
+            .wrap(Wrap { trim: false })
+            .block(panel(p.name.clone(), TEXT)),
         detail,
     );
 }

@@ -14,7 +14,14 @@ use crate::jobs::{JobState, Jobs};
 use crate::model::{Snapshot, Source};
 use crate::scan;
 
-pub const TABS: [&str; 6] = ["개요", "CLAUDE.md", "Plugins", "Skills·Cmds", "MCP", "Settings"];
+pub const TABS: [&str; 6] = [
+    "개요",
+    "CLAUDE.md",
+    "Plugins",
+    "Skills·Cmds",
+    "MCP",
+    "Settings",
+];
 
 pub const TAB_OVERVIEW: usize = 0;
 pub const TAB_MEMORY: usize = 1;
@@ -35,13 +42,28 @@ pub enum Action {
 /// 확인 창에서 y 를 누르면 실행할 일.
 #[derive(Clone, Debug)]
 pub enum Pending {
-    Write { path: PathBuf, content: String },
-    Trash { path: PathBuf },
-    Move { from: PathBuf, to: PathBuf },
+    Write {
+        path: PathBuf,
+        content: String,
+    },
+    Trash {
+        path: PathBuf,
+    },
+    Move {
+        from: PathBuf,
+        to: PathBuf,
+    },
     /// 파일이나 폴더를 복사. `replace` 는 복사한 뒤 내용을 바꿀 파일 (대상 안의 경로).
-    Copy { from: PathBuf, to: PathBuf, replace: Option<(PathBuf, String)> },
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+        replace: Option<(PathBuf, String)>,
+    },
     /// 외부 명령을 백그라운드로 실행 (예: `claude plugin install …`)
-    Run { label: String, argv: Vec<String> },
+    Run {
+        label: String,
+        argv: Vec<String>,
+    },
     /// 마지막 변경 되돌리기
     Undo,
 }
@@ -119,7 +141,13 @@ impl App {
     }
 
     /// 확인 창을 띄운다. y 를 누르면 `pending` 을 실행한다.
-    pub fn confirm(&mut self, title: impl Into<String>, body: Vec<Line<'static>>, yes_label: &str, pending: Pending) {
+    pub fn confirm(
+        &mut self,
+        title: impl Into<String>,
+        body: Vec<Line<'static>>,
+        yes_label: &str,
+        pending: Pending,
+    ) {
         self.modal = Some(Modal {
             title: title.into(),
             body,
@@ -173,7 +201,9 @@ impl App {
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => return Action::Quit,
             KeyCode::Char(c @ '1'..='6') => self.tab = (c as u8 - b'1') as usize,
-            KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') => self.tab = (self.tab + 1) % TABS.len(),
+            KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') => {
+                self.tab = (self.tab + 1) % TABS.len()
+            }
             KeyCode::BackTab | KeyCode::Left | KeyCode::Char('h') => {
                 self.tab = (self.tab + TABS.len() - 1) % TABS.len()
             }
@@ -183,8 +213,12 @@ impl App {
             KeyCode::PageUp => self.step(-10),
             KeyCode::Home | KeyCode::Char('g') => self.select(0),
             KeyCode::End | KeyCode::Char('G') => self.select(self.len(self.tab).saturating_sub(1)),
-            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => self.scroll_by(10),
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => self.scroll_by(-10),
+            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.scroll_by(10)
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.scroll_by(-10)
+            }
             KeyCode::Char('J') => self.scroll_by(3),
             KeyCode::Char('K') => self.scroll_by(-3),
             KeyCode::Char('r') => {
@@ -199,7 +233,9 @@ impl App {
     }
 
     fn on_modal_key(&mut self, key: KeyEvent) -> Action {
-        let Some(modal) = self.modal.as_mut() else { return Action::None };
+        let Some(modal) = self.modal.as_mut() else {
+            return Action::None;
+        };
         match key.code {
             KeyCode::Char('y') | KeyCode::Enter => {
                 if let Some(m) = self.modal.take() {
@@ -292,7 +328,10 @@ impl App {
         let s = &self.snap;
         let found: Option<(PathBuf, Source)> = match self.tab {
             TAB_MEMORY => s.memory.get(i).map(|m| (m.path.clone(), m.source.clone())),
-            TAB_ITEMS => s.items.get(i).map(|it| (it.path.clone(), it.source.clone())),
+            TAB_ITEMS => s
+                .items
+                .get(i)
+                .map(|it| (it.path.clone(), it.source.clone())),
             TAB_SETTINGS => s
                 .settings
                 .get(i)

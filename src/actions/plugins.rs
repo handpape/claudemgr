@@ -73,14 +73,28 @@ pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Action> {
         app.status = None;
         return Some(Action::None);
     }
-    if app.plugins.browse { browse_key(app, key) } else { installed_key(app, key) }
+    if app.plugins.browse {
+        browse_key(app, key)
+    } else {
+        installed_key(app, key)
+    }
 }
 
 pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
     if app.plugins.browse {
-        vec![("tab", "설치됨"), ("/", "필터"), ("⏎", "설치"), ("esc", "돌아가기")]
+        vec![
+            ("tab", "설치됨"),
+            ("/", "필터"),
+            ("⏎", "설치"),
+            ("esc", "돌아가기"),
+        ]
     } else {
-        vec![("tab", "찾아보기"), ("space", "켜기/끄기"), ("U", "업데이트"), ("x", "제거")]
+        vec![
+            ("tab", "찾아보기"),
+            ("space", "켜기/끄기"),
+            ("U", "업데이트"),
+            ("x", "제거"),
+        ]
     }
 }
 
@@ -97,7 +111,11 @@ fn installed_key(app: &mut App, key: KeyEvent) -> Option<Action> {
     match key.code {
         KeyCode::Char(' ') => {
             let argv = marketplace::toggle_argv(&p.id, !p.enabled);
-            let (title, yes) = if p.enabled { ("플러그인 끄기", "끄기") } else { ("플러그인 켜기", "켜기") };
+            let (title, yes) = if p.enabled {
+                ("플러그인 끄기", "끄기")
+            } else {
+                ("플러그인 켜기", "켜기")
+            };
             let mut body = command_lines(&argv);
             body.push(Line::raw(format!(
                 "{} 을(를) {}. 범위는 claude 가 알아서 찾아요.",
@@ -105,31 +123,65 @@ fn installed_key(app: &mut App, key: KeyEvent) -> Option<Action> {
                 if p.enabled { "꺼요" } else { "켜요" }
             )));
             body.push(restart_note());
-            app.confirm(title, body, yes, Pending::Run { label: format!("{yes} {}", p.name), argv });
+            app.confirm(
+                title,
+                body,
+                yes,
+                Pending::Run {
+                    label: format!("{yes} {}", p.name),
+                    argv,
+                },
+            );
         }
         KeyCode::Char('U') => {
             let installs = marketplace::installs(&claude_dir(app));
-            let scope = marketplace::install_for(&installs, &p.id, &app.cwd).map(|i| i.scope.clone());
+            let scope =
+                marketplace::install_for(&installs, &p.id, &app.cwd).map(|i| i.scope.clone());
             let argv = marketplace::update_argv(&p.id, scope.as_deref());
             let mut body = command_lines(&argv);
             body.push(Line::raw(format!("지금 버전: {}", p.version)));
             body.push(restart_note());
-            app.confirm("플러그인 업데이트", body, "업데이트", Pending::Run { label: format!("업데이트 {}", p.name), argv });
+            app.confirm(
+                "플러그인 업데이트",
+                body,
+                "업데이트",
+                Pending::Run {
+                    label: format!("업데이트 {}", p.name),
+                    argv,
+                },
+            );
         }
         KeyCode::Char('x') => {
             let installs = marketplace::installs(&claude_dir(app));
-            let Some(install) = marketplace::install_for(&installs, &p.id, &app.cwd).cloned() else {
-                app.status = Some(format!("{} 은(는) 이 폴더에서 보이는 설치 기록이 없어요", p.id));
+            let Some(install) = marketplace::install_for(&installs, &p.id, &app.cwd).cloned()
+            else {
+                app.status = Some(format!(
+                    "{} 은(는) 이 폴더에서 보이는 설치 기록이 없어요",
+                    p.id
+                ));
                 return Some(Action::None);
             };
             let argv = marketplace::uninstall_argv(&p.id, &install.scope);
             let mut body = command_lines(&argv);
-            body.push(Line::raw(format!("범위: {}", marketplace::scope_label(&install.scope))));
+            body.push(Line::raw(format!(
+                "범위: {}",
+                marketplace::scope_label(&install.scope)
+            )));
             if let Some(project) = &install.project {
                 body.push(Line::raw(format!("프로젝트: {}", project.display())));
             }
-            body.push(Line::raw("플러그인 데이터 폴더(~/.claude/plugins/data/…)도 함께 지워져요."));
-            app.confirm("플러그인 제거", body, "제거", Pending::Run { label: format!("제거 {}", p.name), argv });
+            body.push(Line::raw(
+                "플러그인 데이터 폴더(~/.claude/plugins/data/…)도 함께 지워져요.",
+            ));
+            app.confirm(
+                "플러그인 제거",
+                body,
+                "제거",
+                Pending::Run {
+                    label: format!("제거 {}", p.name),
+                    argv,
+                },
+            );
         }
         _ => return None,
     }
@@ -147,7 +199,8 @@ fn browse_key(app: &mut App, key: KeyEvent) -> Option<Action> {
     }
     let n = app.plugins.visible().len();
     let st = &mut app.plugins;
-    let move_to = |st: &mut State, i: isize| st.sel = i.clamp(0, n.saturating_sub(1) as isize) as usize;
+    let move_to =
+        |st: &mut State, i: isize| st.sel = i.clamp(0, n.saturating_sub(1) as isize) as usize;
     match key.code {
         KeyCode::Down | KeyCode::Char('j') => move_to(st, st.sel as isize + 1),
         KeyCode::Up | KeyCode::Char('k') => move_to(st, st.sel as isize - 1),
@@ -189,7 +242,9 @@ fn filter_key(app: &mut App, key: KeyEvent) {
 }
 
 fn scope_key(app: &mut App, key: KeyEvent) {
-    let Some(i) = app.plugins.scope_pick else { return };
+    let Some(i) = app.plugins.scope_pick else {
+        return;
+    };
     let chosen = match key.code {
         KeyCode::Down | KeyCode::Char('j') => {
             app.plugins.scope_pick = Some((i + 1).min(SCOPES.len() - 1));
@@ -216,21 +271,37 @@ fn scope_key(app: &mut App, key: KeyEvent) {
 }
 
 fn ask_install(app: &mut App, scope: &str) {
-    let Some(p) = app.plugins.selected().cloned() else { return };
+    let Some(p) = app.plugins.selected().cloned() else {
+        return;
+    };
     let argv = marketplace::install_argv(&p.name, &p.market, scope);
     let mut body = command_lines(&argv);
-    body.push(Line::raw(format!("범위: {}", marketplace::scope_label(scope))));
+    body.push(Line::raw(format!(
+        "범위: {}",
+        marketplace::scope_label(scope)
+    )));
     if scope != "user" {
         body.push(Line::raw(format!("폴더: {}", app.cwd.display())));
     }
     body.push(Line::raw(format!("출처: {}", p.source_text)));
     if is_installed(app, &p.id()) {
-        body.push(Line::styled("이미 설치된 플러그인이에요 (다른 범위일 수 있어요).", warn()));
+        body.push(Line::styled(
+            "이미 설치된 플러그인이에요 (다른 범위일 수 있어요).",
+            warn(),
+        ));
     }
     body.push(Line::default());
     body.extend(component_lines(&p));
     body.push(restart_note());
-    app.confirm("플러그인 설치", body, "설치", Pending::Run { label: format!("설치 {}", p.name), argv });
+    app.confirm(
+        "플러그인 설치",
+        body,
+        "설치",
+        Pending::Run {
+            label: format!("설치 {}", p.name),
+            argv,
+        },
+    );
 }
 
 /// 설치 확인 창에 넣을 훅 · MCP 안내.
@@ -243,7 +314,9 @@ pub fn component_lines(p: &MarketPlugin) -> Vec<Line<'static>> {
             warn(),
         )),
         Some(false) => out.push(Line::raw("훅: 없음")),
-        None => out.push(Line::raw("훅: 알 수 없음 (원격 소스라 설치 전에는 확인할 수 없어요)")),
+        None => out.push(Line::raw(
+            "훅: 알 수 없음 (원격 소스라 설치 전에는 확인할 수 없어요)",
+        )),
     }
     match &c.mcp {
         Some(list) if !list.is_empty() => out.push(Line::styled(
@@ -263,7 +336,10 @@ fn command_lines(argv: &[String]) -> Vec<Line<'static>> {
     vec![
         Line::from(vec![
             Span::styled("$ ", ratatui::style::Style::new().fg(crate::ui::theme::DIM)),
-            Span::styled(argv.join(" "), ratatui::style::Style::new().fg(crate::ui::theme::GREEN)),
+            Span::styled(
+                argv.join(" "),
+                ratatui::style::Style::new().fg(crate::ui::theme::GREEN),
+            ),
         ]),
         Line::default(),
     ]
@@ -314,7 +390,11 @@ mod tests {
     #[test]
     fn component_lines_mention_hooks_and_mcp() {
         let mut p = mp("a", "m", "");
-        p.components = Components { hooks: Some(true), mcp: Some(vec!["db".into()]), lsp: false };
+        p.components = Components {
+            hooks: Some(true),
+            mcp: Some(vec!["db".into()]),
+            lsp: false,
+        };
         let text: String = component_lines(&p).iter().map(|l| l.to_string()).collect();
         assert!(text.contains("훅이 있어요") && text.contains("db"));
         p.components = Components::default();

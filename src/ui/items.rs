@@ -8,11 +8,11 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, ListItem, ListState, Paragraph, Wrap};
 
+use super::common_lists::{kv, selectable_list};
 use super::theme::*;
 use super::{badge, bold, fg, lr, md_lines, pad, panel, short_path, source_color, tilde};
 use crate::actions::items::{self as act, Field, Filter, Form, FormMode, KINDS, Scope};
 use crate::app::App;
-use super::common_lists::{kv, selectable_list};
 
 // ── 4 · Skills · Commands · Agents ────────────────────────
 
@@ -21,7 +21,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let [left, right] = Layout::horizontal([Constraint::Percentage(45), Constraint::Min(0)])
         .spacing(1)
         .areas(area);
-    let [filter_row, left] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(left);
+    let [filter_row, left] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(left);
     draw_filter(frame, filter_row, app);
 
     let visible = act::visible(app);
@@ -48,7 +49,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         .collect();
     let title = match app.items_ui.filter {
         Filter::All => format!("Skills · Commands · Agents {}", visible.len()),
-        f => format!("Skills · Commands · Agents {} / {} ({})", visible.len(), s.items.len(), f.label()),
+        f => format!(
+            "Skills · Commands · Agents {} / {} ({})",
+            visible.len(),
+            s.items.len(),
+            f.label()
+        ),
     };
     let list = selectable_list(list, title, PURPLE);
     let mut state = ListState::default().with_selected((!visible.is_empty()).then_some(sel));
@@ -56,23 +62,40 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
 
     if let Some(it) = visible.get(sel).and_then(|&i| s.items.get(i)) {
         let mut lines = vec![
-            Line::from(vec![Span::styled(pad("출처", 8), fg(MUTED)), badge(&it.source), Span::raw(format!(" {}", it.source.label()))]),
+            Line::from(vec![
+                Span::styled(pad("출처", 8), fg(MUTED)),
+                badge(&it.source),
+                Span::raw(format!(" {}", it.source.label())),
+            ]),
             kv("파일", tilde(&it.path, &s.home)),
-            kv("설명", it.description.clone().unwrap_or_else(|| "(없음)".into())),
+            kv(
+                "설명",
+                it.description.clone().unwrap_or_else(|| "(없음)".into()),
+            ),
         ];
         if it.source.is_plugin() {
-            lines.push(Line::styled("플러그인 항목: c 로 내 범위에 복제할 수 있어요", fg(DIM)));
+            lines.push(Line::styled(
+                "플러그인 항목: c 로 내 범위에 복제할 수 있어요",
+                fg(DIM),
+            ));
         }
         lines.extend([Line::default(), Line::styled("───── 본문 ─────", fg(DIM))]);
         let content = fs::read_to_string(&it.path).unwrap_or_default();
         lines.extend(md_lines(&content, false));
         frame.render_widget(
-            Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((app.scroll[app.tab], 0)).block(panel(it.name.clone(), TEXT)),
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .scroll((app.scroll[app.tab], 0))
+                .block(panel(it.name.clone(), TEXT)),
             right,
         );
     } else {
         frame.render_widget(
-            Paragraph::new(Line::styled("항목이 없어요. n 으로 새로 만들 수 있어요", fg(MUTED))).block(panel("", TEXT)),
+            Paragraph::new(Line::styled(
+                "항목이 없어요. n 으로 새로 만들 수 있어요",
+                fg(MUTED),
+            ))
+            .block(panel("", TEXT)),
             right,
         );
     }
@@ -85,10 +108,18 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
 fn draw_filter(frame: &mut Frame, area: Rect, app: &App) {
     let mut spans = vec![Span::styled(" s ", fg(DIM))];
     for f in Filter::ALL {
-        let n = app.snap.items.iter().filter(|i| f.matches(&i.source)).count();
+        let n = app
+            .snap
+            .items
+            .iter()
+            .filter(|i| f.matches(&i.source))
+            .count();
         let text = format!(" {} {n} ", f.label());
         spans.push(if f == app.items_ui.filter {
-            Span::styled(text, Style::new().bg(PURPLE).fg(INK).add_modifier(Modifier::BOLD))
+            Span::styled(
+                text,
+                Style::new().bg(PURPLE).fg(INK).add_modifier(Modifier::BOLD),
+            )
         } else {
             Span::styled(text, fg(MUTED))
         });
@@ -108,14 +139,23 @@ fn draw_form(frame: &mut Frame, app: &App, form: &Form) {
         lines.push(Line::from(vec![
             Span::styled(pad("원본", 7), fg(MUTED)),
             badge(&src.source),
-            Span::styled(format!(" {}", short_path(&act::unit_of(src.kind, &src.path), cwd, home)), fg(TEXT)),
+            Span::styled(
+                format!(
+                    " {}",
+                    short_path(&act::unit_of(src.kind, &src.path), cwd, home)
+                ),
+                fg(TEXT),
+            ),
         ]));
     }
     for &field in form.fields() {
         let focused = form.focus == field;
         let mut spans = vec![
             Span::styled(if focused { "▸ " } else { "  " }, bold(ACCENT)),
-            Span::styled(pad(field.label(), 5), if focused { bold(TEXT) } else { fg(MUTED) }),
+            Span::styled(
+                pad(field.label(), 5),
+                if focused { bold(TEXT) } else { fg(MUTED) },
+            ),
         ];
         match field {
             Field::Kind => {
@@ -129,7 +169,10 @@ fn draw_form(frame: &mut Frame, app: &App, form: &Form) {
                     let root = short_path(&sc.root(cwd, home), cwd, home);
                     let text = format!("{} {root}/…", sc.badge());
                     let style = if sc == form.scope {
-                        Style::new().bg(source_color(&sc.source())).fg(INK).add_modifier(Modifier::BOLD)
+                        Style::new()
+                            .bg(source_color(&sc.source()))
+                            .fg(INK)
+                            .add_modifier(Modifier::BOLD)
                     } else {
                         fg(DIM)
                     };
@@ -138,9 +181,17 @@ fn draw_form(frame: &mut Frame, app: &App, form: &Form) {
                 }
             }
             Field::Name | Field::Desc => {
-                let value = if field == Field::Name { &form.name } else { &form.desc };
+                let value = if field == Field::Name {
+                    &form.name
+                } else {
+                    &form.desc
+                };
                 if value.is_empty() && !focused {
-                    let hint = if field == Field::Name { "(필수)" } else { "(나중에 채워도 돼요)" };
+                    let hint = if field == Field::Name {
+                        "(필수)"
+                    } else {
+                        "(나중에 채워도 돼요)"
+                    };
                     spans.push(Span::styled(hint, fg(DIM)));
                 } else {
                     spans.push(Span::styled(value.clone(), fg(TEXT)));
@@ -163,7 +214,10 @@ fn draw_form(frame: &mut Frame, app: &App, form: &Form) {
     } else {
         short_path(&form.target_file(cwd, home), cwd, home)
     };
-    lines.push(Line::from(vec![Span::styled(pad(path_label, 10), fg(MUTED)), Span::styled(target, fg(BLUE))]));
+    lines.push(Line::from(vec![
+        Span::styled(pad(path_label, 10), fg(MUTED)),
+        Span::styled(target, fg(BLUE)),
+    ]));
     lines.push(Line::styled("───── frontmatter ─────", fg(DIM)));
     let fm = act::front_matter_block(&content);
     if fm.is_empty() {
@@ -192,8 +246,16 @@ fn draw_form(frame: &mut Frame, app: &App, form: &Form) {
     let [body, keys] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
     let mut key_spans = Vec::new();
-    for (k, label) in [("tab", "칸 이동"), ("←/→", "고르기"), ("enter", "확인"), ("esc", "닫기")] {
-        key_spans.push(Span::styled(format!(" {k} "), Style::new().bg(BORDER).fg(TEXT)));
+    for (k, label) in [
+        ("tab", "칸 이동"),
+        ("←/→", "고르기"),
+        ("enter", "확인"),
+        ("esc", "닫기"),
+    ] {
+        key_spans.push(Span::styled(
+            format!(" {k} "),
+            Style::new().bg(BORDER).fg(TEXT),
+        ));
         key_spans.push(Span::styled(format!(" {label}  "), fg(MUTED)));
     }
     frame.render_widget(Paragraph::new(Line::from(key_spans)), keys);
@@ -211,7 +273,11 @@ fn choice(text: &str, on: bool, focused: bool) -> Span<'static> {
 fn centered(area: Rect, max_width: u16, height: u16) -> Rect {
     let w = max_width.min(area.width.saturating_sub(4));
     let h = height.min(area.height.saturating_sub(2));
-    let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(area);
-    let [cell] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
+    let [row] = Layout::vertical([Constraint::Length(h)])
+        .flex(Flex::Center)
+        .areas(area);
+    let [cell] = Layout::horizontal([Constraint::Length(w)])
+        .flex(Flex::Center)
+        .areas(row);
     cell
 }

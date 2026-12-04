@@ -54,7 +54,10 @@ pub fn read_json(path: &Path) -> Option<Value> {
 }
 
 fn str_of(v: &Value, key: &str) -> String {
-    v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    v.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn read_dir_sorted(dir: &Path) -> Vec<PathBuf> {
@@ -101,7 +104,11 @@ fn scan_memory(claude: &Path, cwd: &Path) -> Vec<MemoryFile> {
     let dirs: Vec<&Path> = cwd.ancestors().collect();
     for dir in dirs.into_iter().rev() {
         let here = dir == cwd;
-        let shared = if here { Source::Project } else { Source::Parent };
+        let shared = if here {
+            Source::Project
+        } else {
+            Source::Parent
+        };
         let candidates = [
             (shared.clone(), dir.join("CLAUDE.md")),
             (shared, dir.join(".claude/CLAUDE.md")),
@@ -130,7 +137,10 @@ fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>,
         (Source::Global, claude.join("settings.json")),
         (Source::Project, cwd.join(".claude/settings.json")),
         (Source::Local, cwd.join(".claude/settings.local.json")),
-        (Source::Managed, Path::new(MANAGED_DIR).join("managed-settings.json")),
+        (
+            Source::Managed,
+            Path::new(MANAGED_DIR).join("managed-settings.json"),
+        ),
     ];
 
     let mut list = Vec::new();
@@ -139,7 +149,10 @@ fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>,
 
     for (source, path) in files {
         let value = read_json(&path);
-        let keys = value.as_ref().and_then(Value::as_object).map_or(0, |o| o.len());
+        let keys = value
+            .as_ref()
+            .and_then(Value::as_object)
+            .map_or(0, |o| o.len());
         list.push(SettingsFile {
             source: source.clone(),
             exists: path.is_file(),
@@ -163,7 +176,10 @@ fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>,
         .into_iter()
         .map(|(key, layers)| {
             let r = exceptions::resolve(&key, &layers);
-            let highest = layers.last().map(|(s, _)| s.clone()).unwrap_or(Source::Global);
+            let highest = layers
+                .last()
+                .map(|(s, _)| s.clone())
+                .unwrap_or(Source::Global);
             Setting {
                 source: r.decided_by.unwrap_or(highest),
                 value: r.value.unwrap_or(Value::Null),
@@ -200,7 +216,12 @@ fn collect_hooks(value: &Value, source: &Source, out: &mut Vec<Hook>) {
                 .and_then(Value::as_str)
                 .filter(|m| !m.is_empty())
                 .map(String::from);
-            for h in group.get("hooks").and_then(Value::as_array).into_iter().flatten() {
+            for h in group
+                .get("hooks")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 let command = h
                     .get("command")
                     .and_then(Value::as_str)
@@ -237,10 +258,17 @@ fn scan_plugins(claude: &Path, enabled: &HashMap<String, bool>) -> Vec<Plugin> {
             Some((n, m)) => (n.to_string(), m.to_string()),
             None => (id.clone(), String::new()),
         };
-        let description = read_json(&path.join(".claude-plugin/plugin.json"))
-            .and_then(|m| m.get("description").and_then(Value::as_str).map(String::from));
+        let description = read_json(&path.join(".claude-plugin/plugin.json")).and_then(|m| {
+            m.get("description")
+                .and_then(Value::as_str)
+                .map(String::from)
+        });
         let mcp = read_json(&path.join(".mcp.json"))
-            .map(|v| server_map(&v).map(|o| o.keys().cloned().collect()).unwrap_or_default())
+            .map(|v| {
+                server_map(&v)
+                    .map(|o| o.keys().cloned().collect())
+                    .unwrap_or_default()
+            })
             .unwrap_or_default();
 
         out.push(Plugin {
@@ -356,7 +384,12 @@ fn scan_items(claude: &Path, cwd: &Path, plugins: &[Plugin]) -> Vec<Item> {
     add_items(claude, Source::Global, None, &mut out);
     add_items(&cwd.join(".claude"), Source::Project, None, &mut out);
     for p in plugins.iter().filter(|p| p.enabled) {
-        add_items(&p.path, Source::Plugin(p.name.clone()), Some(&p.name), &mut out);
+        add_items(
+            &p.path,
+            Source::Plugin(p.name.clone()),
+            Some(&p.name),
+            &mut out,
+        );
     }
     out
 }
@@ -417,7 +450,11 @@ fn server_map(v: &Value) -> Option<&serde_json::Map<String, Value>> {
 fn scan_mcp(home: &Path, cwd: &Path, plugins: &[Plugin]) -> Vec<McpServer> {
     let mut out = Vec::new();
     if let Some(v) = read_json(&home.join(".claude.json")) {
-        push_servers(v.get("mcpServers").and_then(Value::as_object), Source::Global, &mut out);
+        push_servers(
+            v.get("mcpServers").and_then(Value::as_object),
+            Source::Global,
+            &mut out,
+        );
         let key = cwd.to_string_lossy();
         let local = v
             .get("projects")
@@ -437,13 +474,21 @@ fn scan_mcp(home: &Path, cwd: &Path, plugins: &[Plugin]) -> Vec<McpServer> {
     out
 }
 
-fn push_servers(map: Option<&serde_json::Map<String, Value>>, source: Source, out: &mut Vec<McpServer>) {
+fn push_servers(
+    map: Option<&serde_json::Map<String, Value>>,
+    source: Source,
+    out: &mut Vec<McpServer>,
+) {
     let Some(map) = map else { return };
     for (name, cfg) in map {
         let kind = cfg
             .get("type")
             .and_then(Value::as_str)
-            .unwrap_or(if cfg.get("url").is_some() { "http" } else { "stdio" })
+            .unwrap_or(if cfg.get("url").is_some() {
+                "http"
+            } else {
+                "stdio"
+            })
             .to_string();
         let detail = match cfg.get("url").and_then(Value::as_str) {
             Some(url) => url.to_string(),
@@ -486,12 +531,18 @@ pub fn mask_values(obj: &mut serde_json::Map<String, Value>) {
 
 fn warnings(s: &Snapshot) -> Vec<String> {
     let mut w = Vec::new();
-    if !s.memory.iter().any(|m| m.source == Source::Global && m.exists) {
+    if !s
+        .memory
+        .iter()
+        .any(|m| m.source == Source::Global && m.exists)
+    {
         w.push("전역 CLAUDE.md 가 없어 모든 프로젝트 공통 규칙이 비어 있음".to_string());
     }
     let excepted = s.settings.iter().filter(|st| !st.notes.is_empty()).count();
     if excepted > 0 {
-        w.push(format!("settings 키 {excepted}개에 보안 예외 · 무시된 값이 있음 (Settings 탭 ⚑)"));
+        w.push(format!(
+            "settings 키 {excepted}개에 보안 예외 · 무시된 값이 있음 (Settings 탭 ⚑)"
+        ));
     }
     let off = s.plugins.iter().filter(|p| !p.enabled).count();
     if off > 0 {

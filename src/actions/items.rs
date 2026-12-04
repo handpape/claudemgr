@@ -165,7 +165,9 @@ impl Form {
     }
 
     fn copy_of(src: &Item) -> Form {
-        let scope = Scope::of(&src.source).map(Scope::other).unwrap_or(Scope::Global);
+        let scope = Scope::of(&src.source)
+            .map(Scope::other)
+            .unwrap_or(Scope::Global);
         Form {
             kind: src.kind,
             name: base_name(src.kind, &src.path),
@@ -268,7 +270,9 @@ pub fn base_name(kind: ItemKind, path: &Path) -> String {
         ItemKind::Skill => unit_of(kind, path),
         _ => path.with_extension(""),
     };
-    p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    p.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 pub fn check_name(kind: ItemKind, name: &str) -> Result<(), &'static str> {
@@ -294,7 +298,9 @@ pub fn check_name(kind: ItemKind, name: &str) -> Result<(), &'static str> {
         return Err("이름은 64자까지예요");
     }
     if kind == ItemKind::Skill
-        && !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     {
         return Err("스킬 이름은 영문 소문자 · 숫자 · - 만 쓸 수 있어요");
     }
@@ -308,7 +314,10 @@ pub fn yaml_str(s: &str) -> String {
         && !s.contains(": ")
         && !s.contains(" #")
         && !s.ends_with(':')
-        && !s.starts_with(['-', '?', '[', ']', '{', '}', ',', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`']);
+        && !s.starts_with([
+            '-', '?', '[', ']', '{', '}', ',', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@',
+            '`',
+        ]);
     if plain {
         s.to_string()
     } else {
@@ -328,7 +337,9 @@ pub fn template(kind: ItemKind, name: &str, desc: &str) -> String {
 /// frontmatter 안의 `name:` 줄만 바꾼다. 없으면 그대로.
 pub fn set_fm_name(text: &str, name: &str) -> String {
     let mut lines = text.split_inclusive('\n');
-    let Some(first) = lines.next() else { return text.to_string() };
+    let Some(first) = lines.next() else {
+        return text.to_string();
+    };
     if first.trim() != "---" {
         return text.to_string();
     }
@@ -338,7 +349,13 @@ pub fn set_fm_name(text: &str, name: &str) -> String {
         if in_fm && line.trim() == "---" {
             in_fm = false;
         } else if in_fm && line.starts_with("name:") {
-            let nl = if line.ends_with("\r\n") { "\r\n" } else if line.ends_with('\n') { "\n" } else { "" };
+            let nl = if line.ends_with("\r\n") {
+                "\r\n"
+            } else if line.ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
             out.push_str(&format!("name: {name}{nl}"));
             continue;
         }
@@ -443,13 +460,26 @@ pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Action> {
 
 pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
     if app.items_ui.form.is_some() {
-        return vec![("tab", "칸 이동"), ("←/→", "고르기"), ("enter", "확인"), ("esc", "닫기")];
+        return vec![
+            ("tab", "칸 이동"),
+            ("←/→", "고르기"),
+            ("enter", "확인"),
+            ("esc", "닫기"),
+        ];
     }
-    vec![("n", "새로"), ("c", "복제"), ("m", "G↔P"), ("x", "휴지통"), ("s", "필터")]
+    vec![
+        ("n", "새로"),
+        ("c", "복제"),
+        ("m", "G↔P"),
+        ("x", "휴지통"),
+        ("s", "필터"),
+    ]
 }
 
 fn form_key(app: &mut App, key: KeyEvent) {
-    let Some(form) = app.items_ui.form.as_mut() else { return };
+    let Some(form) = app.items_ui.form.as_mut() else {
+        return;
+    };
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     match key.code {
         KeyCode::Esc => {
@@ -485,7 +515,9 @@ fn form_key(app: &mut App, key: KeyEvent) {
 
 fn submit(app: &mut App) {
     let (cwd, home) = (app.cwd.clone(), app.snap.home.clone());
-    let Some(form) = app.items_ui.form.as_ref() else { return };
+    let Some(form) = app.items_ui.form.as_ref() else {
+        return;
+    };
     if let Some(why) = form.error(&cwd, &home) {
         app.status = Some(why);
         return;
@@ -499,13 +531,28 @@ fn submit(app: &mut App) {
     match &form.mode {
         FormMode::New => {
             let mut body = vec![
-                Line::from(vec![Span::styled("만들 파일  ", fg(MUTED)), Span::styled(short(&file), fg(TEXT))]),
+                Line::from(vec![
+                    Span::styled("만들 파일  ", fg(MUTED)),
+                    Span::styled(short(&file), fg(TEXT)),
+                ]),
                 Line::default(),
             ];
-            body.extend(content.lines().map(|l| Line::styled(l.to_string(), fg(GREEN))));
+            body.extend(
+                content
+                    .lines()
+                    .map(|l| Line::styled(l.to_string(), fg(GREEN))),
+            );
             body.push(Line::default());
             body.push(Line::styled("저장하면 바로 $EDITOR 로 열어요", fg(MUTED)));
-            app.confirm(format!("새로 만들기: {what}"), body, "만들기", Pending::Write { path: file.clone(), content });
+            app.confirm(
+                format!("새로 만들기: {what}"),
+                body,
+                "만들기",
+                Pending::Write {
+                    path: file.clone(),
+                    content,
+                },
+            );
             app.after_yes = Some(Action::Edit(file));
         }
         FormMode::Copy { src } => {
@@ -513,16 +560,37 @@ fn submit(app: &mut App) {
             let original = fs::read_to_string(&src.path).unwrap_or_default();
             let replace = (content != original).then(|| (file.clone(), content.clone()));
             let mut body = vec![
-                Line::from(vec![Span::styled("원본  ", fg(MUTED)), Span::styled(short(&from), fg(TEXT))]),
-                Line::from(vec![Span::styled("대상  ", fg(MUTED)), Span::styled(short(&unit), fg(TEXT))]),
+                Line::from(vec![
+                    Span::styled("원본  ", fg(MUTED)),
+                    Span::styled(short(&from), fg(TEXT)),
+                ]),
+                Line::from(vec![
+                    Span::styled("대상  ", fg(MUTED)),
+                    Span::styled(short(&unit), fg(TEXT)),
+                ]),
             ];
             if from.is_dir() {
-                body.push(Line::styled(format!("폴더째 복사해요 (파일 {}개)", count_files(&from)), fg(MUTED)));
+                body.push(Line::styled(
+                    format!("폴더째 복사해요 (파일 {}개)", count_files(&from)),
+                    fg(MUTED),
+                ));
             }
             if replace.is_some() {
-                body.push(Line::styled(format!("frontmatter 의 name 을 {} 로 바꿔요", form.name), fg(MUTED)));
+                body.push(Line::styled(
+                    format!("frontmatter 의 name 을 {} 로 바꿔요", form.name),
+                    fg(MUTED),
+                ));
             }
-            app.confirm(format!("복제: {what} {}", form.scope.badge()), body, "복사", Pending::Copy { from, to: unit, replace });
+            app.confirm(
+                format!("복제: {what} {}", form.scope.badge()),
+                body,
+                "복사",
+                Pending::Copy {
+                    from,
+                    to: unit,
+                    replace,
+                },
+            );
         }
     }
     app.items_ui.form = None;
@@ -551,7 +619,9 @@ fn own_unit(app: &mut App, verb: &str) -> Option<(Item, Scope, PathBuf)> {
 }
 
 fn ask_move(app: &mut App) {
-    let Some((it, scope, unit)) = own_unit(app, "옮길") else { return };
+    let Some((it, scope, unit)) = own_unit(app, "옮길") else {
+        return;
+    };
     let (cwd, home) = (app.cwd.clone(), app.snap.home.clone());
     let src_root = scope.root(&cwd, &home);
     let dst_root = scope.other().root(&cwd, &home);
@@ -560,7 +630,10 @@ fn ask_move(app: &mut App) {
         return;
     }
     let Ok(rel) = unit.strip_prefix(&src_root) else {
-        app.status = Some(format!("{} 밖의 파일이라 옮길 수 없어요", tilde(&src_root, &home)));
+        app.status = Some(format!(
+            "{} 밖의 파일이라 옮길 수 없어요",
+            tilde(&src_root, &home)
+        ));
         return;
     };
     let to = dst_root.join(rel);
@@ -570,29 +643,56 @@ fn ask_move(app: &mut App) {
         return;
     }
     let mut body = vec![
-        Line::from(vec![Span::styled("지금  ", fg(MUTED)), Span::styled(short(&unit), fg(TEXT))]),
-        Line::from(vec![Span::styled("옮길 곳  ", fg(MUTED)), Span::styled(short(&to), fg(TEXT))]),
+        Line::from(vec![
+            Span::styled("지금  ", fg(MUTED)),
+            Span::styled(short(&unit), fg(TEXT)),
+        ]),
+        Line::from(vec![
+            Span::styled("옮길 곳  ", fg(MUTED)),
+            Span::styled(short(&to), fg(TEXT)),
+        ]),
     ];
     if unit.is_dir() {
-        body.push(Line::styled(format!("폴더째 옮겨요 (파일 {}개)", count_files(&unit)), fg(MUTED)));
+        body.push(Line::styled(
+            format!("폴더째 옮겨요 (파일 {}개)", count_files(&unit)),
+            fg(MUTED),
+        ));
     }
     body.push(Line::styled("u 로 되돌릴 수 있어요", fg(MUTED)));
-    let title = format!("범위 이동 {} → {}: {}", scope.badge(), scope.other().badge(), it.name);
+    let title = format!(
+        "범위 이동 {} → {}: {}",
+        scope.badge(),
+        scope.other().badge(),
+        it.name
+    );
     app.confirm(title, body, "옮기기", Pending::Move { from: unit, to });
 }
 
 fn ask_trash(app: &mut App) {
-    let Some((it, _, unit)) = own_unit(app, "지울") else { return };
+    let Some((it, _, unit)) = own_unit(app, "지울") else {
+        return;
+    };
     let (cwd, home) = (app.cwd.clone(), app.snap.home.clone());
     let mut body = vec![Line::from(vec![
         Span::styled("휴지통으로  ", fg(MUTED)),
         Span::styled(crate::ui::short_path(&unit, &cwd, &home), fg(TEXT)),
     ])];
     if unit.is_dir() {
-        body.push(Line::styled(format!("폴더째 옮겨요 (파일 {}개)", count_files(&unit)), fg(MUTED)));
+        body.push(Line::styled(
+            format!("폴더째 옮겨요 (파일 {}개)", count_files(&unit)),
+            fg(MUTED),
+        ));
     }
-    body.push(Line::styled("~/.claude/claudemgr/trash/ 로 옮겨요. u 로 되돌릴 수 있어요", fg(MUTED)));
-    app.confirm(format!("휴지통으로: {}", it.name), body, "휴지통으로", Pending::Trash { path: unit });
+    body.push(Line::styled(
+        "~/.claude/claudemgr/trash/ 로 옮겨요. u 로 되돌릴 수 있어요",
+        fg(MUTED),
+    ));
+    app.confirm(
+        format!("휴지통으로: {}", it.name),
+        body,
+        "휴지통으로",
+        Pending::Trash { path: unit },
+    );
 }
 
 fn edit(app: &mut App) -> Action {
@@ -613,7 +713,13 @@ fn count_files(dir: &Path) -> usize {
     fs::read_dir(dir)
         .map(|rd| {
             rd.flatten()
-                .map(|e| if e.path().is_dir() { count_files(&e.path()) } else { 1 })
+                .map(|e| {
+                    if e.path().is_dir() {
+                        count_files(&e.path())
+                    } else {
+                        1
+                    }
+                })
                 .sum()
         })
         .unwrap_or(0)
@@ -626,12 +732,30 @@ mod tests {
     #[test]
     fn paths_follow_layout_rules() {
         let root = Path::new("/r/.claude");
-        assert_eq!(item_path(ItemKind::Skill, root, "foo"), Path::new("/r/.claude/skills/foo/SKILL.md"));
-        assert_eq!(item_path(ItemKind::Command, root, "foo"), Path::new("/r/.claude/commands/foo.md"));
-        assert_eq!(item_path(ItemKind::Agent, root, "foo"), Path::new("/r/.claude/agents/foo.md"));
-        assert_eq!(unit_of(ItemKind::Skill, &item_path(ItemKind::Skill, root, "foo")), Path::new("/r/.claude/skills/foo"));
-        assert_eq!(base_name(ItemKind::Skill, Path::new("/p/skills/bar/SKILL.md")), "bar");
-        assert_eq!(base_name(ItemKind::Command, Path::new("/p/commands/sub/baz.md")), "baz");
+        assert_eq!(
+            item_path(ItemKind::Skill, root, "foo"),
+            Path::new("/r/.claude/skills/foo/SKILL.md")
+        );
+        assert_eq!(
+            item_path(ItemKind::Command, root, "foo"),
+            Path::new("/r/.claude/commands/foo.md")
+        );
+        assert_eq!(
+            item_path(ItemKind::Agent, root, "foo"),
+            Path::new("/r/.claude/agents/foo.md")
+        );
+        assert_eq!(
+            unit_of(ItemKind::Skill, &item_path(ItemKind::Skill, root, "foo")),
+            Path::new("/r/.claude/skills/foo")
+        );
+        assert_eq!(
+            base_name(ItemKind::Skill, Path::new("/p/skills/bar/SKILL.md")),
+            "bar"
+        );
+        assert_eq!(
+            base_name(ItemKind::Command, Path::new("/p/commands/sub/baz.md")),
+            "baz"
+        );
     }
 
     #[test]
@@ -665,15 +789,24 @@ mod tests {
         assert!(f.error(&cwd, &home).unwrap().contains("이미 있는"));
         f.scope = Scope::Project;
         assert_eq!(f.error(&cwd, &home), None);
-        assert_eq!(f.target_file(&cwd, &home), cwd.join(".claude/skills/taken/SKILL.md"));
+        assert_eq!(
+            f.target_file(&cwd, &home),
+            cwd.join(".claude/skills/taken/SKILL.md")
+        );
         f.kind = ItemKind::Command;
-        assert_eq!(f.target_unit(&cwd, &home), cwd.join(".claude/commands/taken.md"));
+        assert_eq!(
+            f.target_unit(&cwd, &home),
+            cwd.join(".claude/commands/taken.md")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn templates_and_yaml() {
-        assert_eq!(template(ItemKind::Command, "x", "Run it"), "---\ndescription: Run it\n---\n\n");
+        assert_eq!(
+            template(ItemKind::Command, "x", "Run it"),
+            "---\ndescription: Run it\n---\n\n"
+        );
         assert!(template(ItemKind::Skill, "x", "a: b").contains("description: \"a: b\"\n"));
         assert!(template(ItemKind::Agent, "x", "").contains("description: \"\"\n"));
         assert_eq!(yaml_str("say \"hi\": now"), "\"say \\\"hi\\\": now\"");
@@ -684,7 +817,10 @@ mod tests {
     #[test]
     fn rename_only_touches_front_matter() {
         let text = "---\nname: old\ndescription: d\n---\nname: keep\n";
-        assert_eq!(set_fm_name(text, "new"), "---\nname: new\ndescription: d\n---\nname: keep\n");
+        assert_eq!(
+            set_fm_name(text, "new"),
+            "---\nname: new\ndescription: d\n---\nname: keep\n"
+        );
         assert_eq!(set_fm_name("no fm\nname: a\n", "b"), "no fm\nname: a\n");
     }
 

@@ -17,7 +17,9 @@ const WHOLE_VALUE_KEYS: [&str; 2] = ["fallbackModel", "modelPicker"];
 
 /// 우선순위가 낮은 `lo` 위에 높은 `hi` 를 얹는다. `path` 는 `permissions.allow` 같은 키 경로.
 pub fn merge_value(lo: &Value, hi: &Value, path: &str, hi_source: &Source) -> Value {
-    if WHOLE_VALUE_KEYS.contains(&path) || (path == "availableModels" && *hi_source == Source::Managed) {
+    if WHOLE_VALUE_KEYS.contains(&path)
+        || (path == "availableModels" && *hi_source == Source::Managed)
+    {
         return hi.clone();
     }
     match (lo, hi) {
@@ -47,7 +49,11 @@ pub fn merge_value(lo: &Value, hi: &Value, path: &str, hi_source: &Source) -> Va
 }
 
 pub fn join(path: &str, key: &str) -> String {
-    if path.is_empty() { key.to_string() } else { format!("{path}.{key}") }
+    if path.is_empty() {
+        key.to_string()
+    } else {
+        format!("{path}.{key}")
+    }
 }
 
 /// 경로 한 칸: 객체의 키 또는 배열의 위치.
@@ -77,20 +83,36 @@ pub fn origin(layers: &[(Source, Value)], path: &[Seg], value: &Value) -> Origin
     if let Some((Seg::Index(_), parent)) = path.split_last() {
         let from = layers
             .iter()
-            .filter(|(_, v)| get_path(v, parent).and_then(Value::as_array).is_some_and(|a| a.contains(value)))
+            .filter(|(_, v)| {
+                get_path(v, parent)
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| a.contains(value))
+            })
             .map(|(s, _)| s.clone())
             .collect();
-        return Origin { from, overridden: Vec::new() };
+        return Origin {
+            from,
+            overridden: Vec::new(),
+        };
     }
     // 최종 값과 같은 값을 가진 범위 중 가장 높은 곳이 이긴 범위 (보안 예외로 낮은 범위가 이길 수도 있다)
-    let defined: Vec<&(Source, Value)> = layers.iter().filter(|(_, v)| get_path(v, path).is_some()).collect();
-    let winner = defined.iter().rev().find(|(_, v)| get_path(v, path) == Some(value));
+    let defined: Vec<&(Source, Value)> = layers
+        .iter()
+        .filter(|(_, v)| get_path(v, path).is_some())
+        .collect();
+    let winner = defined
+        .iter()
+        .rev()
+        .find(|(_, v)| get_path(v, path) == Some(value));
     let overridden = defined
         .iter()
         .filter(|(_, v)| get_path(v, path) != Some(value))
         .map(|(s, _)| s.clone())
         .collect();
-    Origin { from: winner.map(|(s, _)| s.clone()).into_iter().collect(), overridden }
+    Origin {
+        from: winner.map(|(s, _)| s.clone()).into_iter().collect(),
+        overridden,
+    }
 }
 
 #[cfg(test)]
@@ -108,38 +130,78 @@ mod tests {
     #[test]
     fn lists_merge_across_scopes_without_duplicates() {
         let layers = [
-            (Source::Global, json!({"allow": ["Read", "Bash(ls)"], "deny": ["WebFetch"]})),
+            (
+                Source::Global,
+                json!({"allow": ["Read", "Bash(ls)"], "deny": ["WebFetch"]}),
+            ),
             (Source::Project, json!({"allow": ["Bash(ls)", "Edit"]})),
         ];
         let merged = merge_all(&layers, "permissions");
-        assert_eq!(merged, json!({"allow": ["Read", "Bash(ls)", "Edit"], "deny": ["WebFetch"]}));
+        assert_eq!(
+            merged,
+            json!({"allow": ["Read", "Bash(ls)", "Edit"], "deny": ["WebFetch"]})
+        );
     }
 
     #[test]
     fn scalars_take_the_higher_scope() {
-        let merged = merge_value(&json!({"defaultMode": "plan"}), &json!({"defaultMode": "acceptEdits"}), "permissions", &Source::Local);
+        let merged = merge_value(
+            &json!({"defaultMode": "plan"}),
+            &json!({"defaultMode": "acceptEdits"}),
+            "permissions",
+            &Source::Local,
+        );
         assert_eq!(merged, json!({"defaultMode": "acceptEdits"}));
     }
 
     #[test]
     fn whole_value_keys_are_not_merged() {
-        let merged = merge_value(&json!(["a", "b"]), &json!(["c"]), "fallbackModel", &Source::Project);
+        let merged = merge_value(
+            &json!(["a", "b"]),
+            &json!(["c"]),
+            "fallbackModel",
+            &Source::Project,
+        );
         assert_eq!(merged, json!(["c"]));
-        let managed = merge_value(&json!(["a"]), &json!(["m"]), "availableModels", &Source::Managed);
+        let managed = merge_value(
+            &json!(["a"]),
+            &json!(["m"]),
+            "availableModels",
+            &Source::Managed,
+        );
         assert_eq!(managed, json!(["m"]));
-        let user = merge_value(&json!(["a"]), &json!(["b"]), "availableModels", &Source::Project);
+        let user = merge_value(
+            &json!(["a"]),
+            &json!(["b"]),
+            "availableModels",
+            &Source::Project,
+        );
         assert_eq!(user, json!(["a", "b"]));
     }
 
     #[test]
     fn origin_of_list_items_and_scalars() {
         let layers = vec![
-            (Source::Global, json!({"allow": ["Read"], "defaultMode": "plan"})),
-            (Source::Project, json!({"allow": ["Read", "Edit"], "defaultMode": "acceptEdits"})),
+            (
+                Source::Global,
+                json!({"allow": ["Read"], "defaultMode": "plan"}),
+            ),
+            (
+                Source::Project,
+                json!({"allow": ["Read", "Edit"], "defaultMode": "acceptEdits"}),
+            ),
         ];
-        let item = origin(&layers, &[Seg::Key("allow".into()), Seg::Index(0)], &json!("Read"));
+        let item = origin(
+            &layers,
+            &[Seg::Key("allow".into()), Seg::Index(0)],
+            &json!("Read"),
+        );
         assert_eq!(item.from, vec![Source::Global, Source::Project]);
-        let mode = origin(&layers, &[Seg::Key("defaultMode".into())], &json!("acceptEdits"));
+        let mode = origin(
+            &layers,
+            &[Seg::Key("defaultMode".into())],
+            &json!("acceptEdits"),
+        );
         assert_eq!(mode.from, vec![Source::Project]);
         assert_eq!(mode.overridden, vec![Source::Global]);
     }

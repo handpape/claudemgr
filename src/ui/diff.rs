@@ -26,7 +26,10 @@ pub fn diff_lines(old: &str, new: &str) -> (Vec<Line<'static>>, usize, usize) {
                 }
                 ChangeTag::Equal => (" ", DIM),
             };
-            lines.push(Line::from(vec![Span::styled(format!("{sign}{text}"), fg(color))]));
+            lines.push(Line::from(vec![Span::styled(
+                format!("{sign}{text}"),
+                fg(color),
+            )]));
         }
     }
     (lines, added, removed)

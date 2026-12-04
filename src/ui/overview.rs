@@ -43,7 +43,11 @@ fn draw_sources(frame: &mut Frame, area: Rect, app: &App) {
     let count = |src: &Source, kind| s.items_of(src, kind);
     let global_md = s.memory.iter().find(|m| m.source == Source::Global);
     let global_settings = s.settings_files.iter().find(|f| f.source == Source::Global);
-    let project_md = s.memory.iter().filter(|m| m.source == Source::Project).find(|m| m.exists);
+    let project_md = s
+        .memory
+        .iter()
+        .filter(|m| m.source == Source::Project)
+        .find(|m| m.exists);
 
     let mut lines = vec![Line::styled("▾ 전역 ~/.claude", fg(MUTED))];
     lines.push(match global_md {
@@ -54,11 +58,19 @@ fn draw_sources(frame: &mut Frame, area: Rect, app: &App) {
         Some(f) if f.exists => row("settings.json", format!("{} 키", f.keys), true),
         _ => row("settings.json", "없음".into(), false),
     });
-    for (name, kind) in [("commands/", ItemKind::Command), ("skills/", ItemKind::Skill), ("agents/", ItemKind::Agent)] {
+    for (name, kind) in [
+        ("commands/", ItemKind::Command),
+        ("skills/", ItemKind::Skill),
+        ("agents/", ItemKind::Agent),
+    ] {
         let n = count(&Source::Global, kind);
         lines.push(row(name, n.to_string(), n > 0));
     }
-    lines.push(row("plugins/", s.plugins.len().to_string(), !s.plugins.is_empty()));
+    lines.push(row(
+        "plugins/",
+        s.plugins.len().to_string(),
+        !s.plugins.is_empty(),
+    ));
 
     lines.push(Line::default());
     lines.push(Line::styled("▾ 프로젝트 ./", fg(MUTED)));
@@ -67,9 +79,17 @@ fn draw_sources(frame: &mut Frame, area: Rect, app: &App) {
         None => row("CLAUDE.md", "없음".into(), false),
     });
     let dot_claude = s.cwd.join(".claude").is_dir();
-    lines.push(row(".claude/", if dot_claude { "있음" } else { "없음" }.into(), dot_claude));
+    lines.push(row(
+        ".claude/",
+        if dot_claude { "있음" } else { "없음" }.into(),
+        dot_claude,
+    ));
     let mcp_json = s.cwd.join(".mcp.json").is_file();
-    lines.push(row(".mcp.json", if mcp_json { "있음" } else { "없음" }.into(), mcp_json));
+    lines.push(row(
+        ".mcp.json",
+        if mcp_json { "있음" } else { "없음" }.into(),
+        mcp_json,
+    ));
 
     lines.push(Line::default());
     lines.push(Line::styled("▾ 사용자 ~/.claude.json", fg(MUTED)));
@@ -82,18 +102,42 @@ fn draw_sources(frame: &mut Frame, area: Rect, app: &App) {
 fn draw_cards(frame: &mut Frame, area: Rect, app: &App) {
     let s = &app.snap;
     let enabled = s.plugins.iter().filter(|p| p.enabled).count();
-    let markets: std::collections::BTreeSet<&str> = s.plugins.iter().map(|p| p.marketplace.as_str()).collect();
+    let markets: std::collections::BTreeSet<&str> =
+        s.plugins.iter().map(|p| p.marketplace.as_str()).collect();
     let mine = s.items.iter().filter(|i| !i.source.is_plugin()).count();
     let mcp_plugin = s.mcp.iter().filter(|m| m.source.is_plugin()).count();
-    let events: std::collections::BTreeSet<&str> = s.hooks.iter().map(|h| h.event.as_str()).collect();
+    let events: std::collections::BTreeSet<&str> =
+        s.hooks.iter().map(|h| h.event.as_str()).collect();
 
     let cards: [(&str, Color, usize, String); 4] = [
-        ("Plugins", BLUE, s.plugins.len(), format!("켜짐 {enabled} · 마켓 {}", markets.len())),
-        ("Skills·Cmds", PURPLE, s.items.len(), format!("내 것 {mine} · ⊕ {}", s.items.len() - mine)),
-        ("MCP", GREEN, s.mcp.len(), format!("직접 {} · ⊕ {mcp_plugin}", s.mcp.len() - mcp_plugin)),
-        ("Hooks", YELLOW, s.hooks.len(), format!("이벤트 {}", events.len())),
+        (
+            "Plugins",
+            BLUE,
+            s.plugins.len(),
+            format!("켜짐 {enabled} · 마켓 {}", markets.len()),
+        ),
+        (
+            "Skills·Cmds",
+            PURPLE,
+            s.items.len(),
+            format!("내 것 {mine} · ⊕ {}", s.items.len() - mine),
+        ),
+        (
+            "MCP",
+            GREEN,
+            s.mcp.len(),
+            format!("직접 {} · ⊕ {mcp_plugin}", s.mcp.len() - mcp_plugin),
+        ),
+        (
+            "Hooks",
+            YELLOW,
+            s.hooks.len(),
+            format!("이벤트 {}", events.len()),
+        ),
     ];
-    let areas = Layout::horizontal([Constraint::Ratio(1, 4); 4]).spacing(1).split(area);
+    let areas = Layout::horizontal([Constraint::Ratio(1, 4); 4])
+        .spacing(1)
+        .split(area);
     for ((title, color, n, sub), a) in cards.into_iter().zip(areas.iter()) {
         let text = vec![
             Line::styled(n.to_string(), bold(TEXT)),
@@ -112,7 +156,10 @@ fn draw_chain(frame: &mut Frame, area: Rect, app: &App) {
         let right = if m.exists {
             vec![
                 Span::styled("● ", fg(GREEN)),
-                Span::styled(format!("{}줄 · ~{} 토큰", m.line_count(), m.approx_tokens()), fg(TEXT)),
+                Span::styled(
+                    format!("{}줄 · ~{} 토큰", m.line_count(), m.approx_tokens()),
+                    fg(TEXT),
+                ),
             ]
         } else {
             vec![Span::styled("─ 없음", fg(DIM))]
@@ -121,7 +168,10 @@ fn draw_chain(frame: &mut Frame, area: Rect, app: &App) {
             vec![
                 Span::styled(format!("{} ", i + 1), fg(DIM)),
                 badge(&m.source),
-                Span::styled(format!(" {}", short_path(&m.path, &s.cwd, &s.home)), fg(path_color)),
+                Span::styled(
+                    format!(" {}", short_path(&m.path, &s.cwd, &s.home)),
+                    fg(path_color),
+                ),
             ],
             right,
             w,
@@ -130,7 +180,10 @@ fn draw_chain(frame: &mut Frame, area: Rect, app: &App) {
 
     if let Some(first) = s.memory.iter().find(|m| m.exists) {
         lines.push(Line::default());
-        lines.push(Line::styled(format!("미리보기 ─ {}", tilde(&first.path, &s.home)), fg(MUTED)));
+        lines.push(Line::styled(
+            format!("미리보기 ─ {}", tilde(&first.path, &s.home)),
+            fg(MUTED),
+        ));
         let room = area.height.saturating_sub(lines.len() as u16 + 2) as usize;
         lines.extend(md_lines(&first.content, false).into_iter().take(room));
     }
@@ -138,7 +191,10 @@ fn draw_chain(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
-            .block(panel("CLAUDE.md 로드 순서 · 이 폴더에서 Claude 가 읽는 것", ACCENT)),
+            .block(panel(
+                "CLAUDE.md 로드 순서 · 이 폴더에서 Claude 가 읽는 것",
+                ACCENT,
+            )),
         area,
     );
 }
@@ -150,7 +206,12 @@ fn draw_warnings(frame: &mut Frame, area: Rect, app: &App) {
         app.snap
             .warnings
             .iter()
-            .map(|w| Line::from(vec![Span::styled("▲ ", fg(YELLOW)), Span::styled(w.clone(), fg(TEXT))]))
+            .map(|w| {
+                Line::from(vec![
+                    Span::styled("▲ ", fg(YELLOW)),
+                    Span::styled(w.clone(), fg(TEXT)),
+                ])
+            })
             .collect()
     };
     let title = format!("확인할 것 {}", app.snap.warnings.len());

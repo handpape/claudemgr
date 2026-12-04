@@ -1,6 +1,5 @@
 //! 목록 화면들이 함께 쓰는 작은 도우미.
 
-
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, List, ListItem};
@@ -8,7 +7,11 @@ use ratatui::widgets::{Cell, List, ListItem};
 use super::theme::*;
 use super::{fg, pad, panel};
 
-pub(super) fn selectable_list(items: Vec<ListItem<'static>>, title: String, color: ratatui::style::Color) -> List<'static> {
+pub(super) fn selectable_list(
+    items: Vec<ListItem<'static>>,
+    title: String,
+    color: ratatui::style::Color,
+) -> List<'static> {
     List::new(items)
         .block(panel(title, color))
         .highlight_style(Style::new().bg(SEL_BG))
