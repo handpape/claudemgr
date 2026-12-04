@@ -20,8 +20,26 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 
+const HELP: &str = "\
+claudemgr — Claude Code 설정(CLAUDE.md, settings, 플러그인, 스킬, MCP, 훅)을 보고 관리하는 터미널 앱
+
+사용법:
+  claudemgr [폴더]     폴더 기준으로 실행 (없으면 현재 폴더)
+  claudemgr --version  버전 출력
+  claudemgr --help     이 도움말
+
+키: 1-6 탭 · j/k 이동 · J/K 스크롤 · e 편집기 · u 되돌리기 · r 다시 읽기 · q 종료";
+
 fn main() -> Result<()> {
-    let cwd = match env::args().nth(1) {
+    let cwd = match env::args().nth(1).as_deref() {
+        Some("-V" | "--version") => {
+            println!("claudemgr {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("-h" | "--help") => {
+            println!("{HELP}");
+            return Ok(());
+        }
         Some(arg) => PathBuf::from(arg),
         None => env::current_dir()?,
     };
@@ -45,7 +63,9 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             app.tick();
             continue;
         }
-        let Event::Key(key) = event::read()? else { continue };
+        let Event::Key(key) = event::read()? else {
+            continue;
+        };
         if key.kind != KeyEventKind::Press {
             continue;
         }
@@ -79,7 +99,10 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
 /// 사본을 편집기로 연다. 바뀌었으면 (원본, 새 내용).
 fn edit_copy(path: &Path) -> Result<Option<(String, String)>> {
     let original = std::fs::read_to_string(path).unwrap_or_default();
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
     let dir = fsops::data_dir().join("tmp");
     std::fs::create_dir_all(&dir)?;
     let tmp = dir.join(name);
