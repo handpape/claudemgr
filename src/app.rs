@@ -38,6 +38,8 @@ pub enum Pending {
     Write { path: PathBuf, content: String },
     Trash { path: PathBuf },
     Move { from: PathBuf, to: PathBuf },
+    /// 파일이나 폴더를 복사. `replace` 는 복사한 뒤 내용을 바꿀 파일 (대상 안의 경로).
+    Copy { from: PathBuf, to: PathBuf, replace: Option<(PathBuf, String)> },
     /// 외부 명령을 백그라운드로 실행 (예: `claude plugin install …`)
     Run { label: String, argv: Vec<String> },
     /// 마지막 변경 되돌리기
@@ -67,6 +69,10 @@ pub struct App {
     pub memory_editor: Option<actions::memory::Editor>,
     /// Plugins 탭의 설치됨 / 찾아보기 상태
     pub plugins: actions::plugins::State,
+    /// 확인 창에서 y 로 실행이 성공하면 이어서 할 일 (예: 새로 만든 파일을 $EDITOR 로 열기)
+    pub after_yes: Option<Action>,
+    /// Skills·Cmds 탭의 폼 · 필터 상태
+    pub items_ui: actions::items::ItemsUi,
 }
 
 impl App {
@@ -84,6 +90,8 @@ impl App {
             jobs: Jobs::default(),
             memory_editor: None,
             plugins: Default::default(),
+            after_yes: None,
+            items_ui: Default::default(),
         }
     }
 
@@ -119,6 +127,7 @@ impl App {
             pending,
             scroll: 0,
         });
+        self.after_yes = None;
     }
 
     /// 저장 전 확인 창: unified diff 와 백업 위치를 보여 준다.
@@ -155,8 +164,7 @@ impl App {
             return Action::Quit;
         }
         if self.modal.is_some() {
-            self.on_modal_key(key);
-            return Action::None;
+            return self.on_modal_key(key);
         }
         if let Some(action) = actions::on_key(self, key) {
             return action;
@@ -190,25 +198,31 @@ impl App {
         Action::None
     }
 
-    fn on_modal_key(&mut self, key: KeyEvent) {
-        let Some(modal) = self.modal.as_mut() else { return };
+    fn on_modal_key(&mut self, key: KeyEvent) -> Action {
+        let Some(modal) = self.modal.as_mut() else { return Action::None };
         match key.code {
             KeyCode::Char('y') | KeyCode::Enter => {
                 if let Some(m) = self.modal.take() {
-                    self.apply(m.pending);
+                    let then = self.after_yes.take();
+                    if self.apply(m.pending) {
+                        return then.unwrap_or(Action::None);
+                    }
                 }
             }
             KeyCode::Char('n') | KeyCode::Esc => {
                 self.modal = None;
+                self.after_yes = None;
                 self.status = Some("취소했어요".into());
             }
             KeyCode::Char('j') | KeyCode::Down => modal.scroll = modal.scroll.saturating_add(1),
             KeyCode::Char('k') | KeyCode::Up => modal.scroll = modal.scroll.saturating_sub(1),
             _ => {}
         }
+        Action::None
     }
 
-    fn apply(&mut self, pending: Pending) {
+    /// 실행하고 성공했는지 돌려준다.
+    fn apply(&mut self, pending: Pending) -> bool {
         let result: anyhow::Result<String> = match pending {
             Pending::Write { path, content } => fsops::write_file(&path, &content).map(|c| {
                 if self.memory_editor.as_ref().is_some_and(|e| e.path == path) {
@@ -218,6 +232,10 @@ impl App {
             }),
             Pending::Trash { path } => fsops::trash(&path).map(|c| self.record(c)),
             Pending::Move { from, to } => fsops::move_to(&from, &to).map(|c| self.record(c)),
+            Pending::Copy { from, to, replace } => {
+                let replace = replace.as_ref().map(|(p, c)| (p.as_path(), c.as_str()));
+                fsops::copy_to(&from, &to, replace).map(|c| self.record(c))
+            }
             Pending::Run { label, argv } => {
                 self.jobs.spawn(label.clone(), argv);
                 Ok(format!("실행 중: {label}"))
@@ -227,8 +245,10 @@ impl App {
                 None => Ok("되돌릴 변경이 없어요".into()),
             },
         };
+        let ok = result.is_ok();
         self.status = Some(result.unwrap_or_else(|e| format!("실패: {e:#}")));
         self.reload();
+        ok
     }
 
     fn record(&mut self, change: Change) -> String {

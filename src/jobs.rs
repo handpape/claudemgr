@@ -14,7 +14,6 @@ pub enum JobState {
 
 #[derive(Clone, Debug)]
 pub struct Job {
-    pub id: usize,
     pub label: String,
     pub argv: Vec<String>,
     pub state: JobState,
@@ -48,7 +47,6 @@ impl Jobs {
     pub fn spawn(&mut self, label: impl Into<String>, argv: Vec<String>) -> usize {
         let id = self.list.len();
         self.list.push(Job {
-            id,
             label: label.into(),
             argv: argv.clone(),
             state: JobState::Running,

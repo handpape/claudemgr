@@ -34,6 +34,8 @@ pub enum Change {
     Trashed { from: PathBuf, to: PathBuf },
     /// 다른 위치로 옮겼다 (범위 이동 등).
     Moved { from: PathBuf, to: PathBuf },
+    /// 복사해 새로 만들었다 (파일이나 폴더). 되돌리면 `to` 를 휴지통으로.
+    Copied { from: PathBuf, to: PathBuf },
 }
 
 impl Change {
@@ -43,6 +45,7 @@ impl Change {
             Change::Wrote { path, backup: None } => format!("새로 만듦: {}", path.display()),
             Change::Trashed { from, .. } => format!("휴지통으로: {}", from.display()),
             Change::Moved { from, to } => format!("옮김: {} → {}", from.display(), to.display()),
+            Change::Copied { from, to } => format!("복사: {} → {}", from.display(), to.display()),
         }
     }
 }
@@ -86,6 +89,36 @@ pub fn move_to(from: &Path, to: &Path) -> Result<Change> {
     Ok(Change::Moved { from: from.to_path_buf(), to: to.to_path_buf() })
 }
 
+/// 파일이나 폴더를 통째로 복사한다. 대상이 이미 있으면 거절한다.
+/// `replace` 가 있으면 복사한 뒤 그 파일(대상 안의 경로)의 내용을 바꾼다 — 이름을 바꿔 복사할 때 frontmatter 고치기.
+pub fn copy_to(from: &Path, to: &Path, replace: Option<(&Path, &str)>) -> Result<Change> {
+    if !from.exists() {
+        bail!("없는 경로: {}", from.display());
+    }
+    if to.exists() {
+        bail!("이미 있음: {}", to.display());
+    }
+    if to.starts_with(from) {
+        bail!("자기 안으로는 복사할 수 없어요: {}", to.display());
+    }
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let done = copy_recursive(from, to).and_then(|()| match replace {
+        Some((path, content)) => {
+            anyhow::ensure!(path.starts_with(to), "복사한 곳 밖의 파일: {}", path.display());
+            fs::write(path, content).with_context(|| format!("쓰기 실패: {}", path.display()))
+        }
+        None => Ok(()),
+    });
+    if let Err(e) = done {
+        // 반쯤 만든 복사본은 남기지 않는다
+        let _ = if to.is_dir() { fs::remove_dir_all(to) } else { fs::remove_file(to) };
+        return Err(e);
+    }
+    Ok(Change::Copied { from: from.to_path_buf(), to: to.to_path_buf() })
+}
+
 pub fn undo(change: &Change) -> Result<String> {
     match change {
         Change::Wrote { path, backup: Some(b) } => {
@@ -102,6 +135,10 @@ pub fn undo(change: &Change) -> Result<String> {
             }
             move_path(to, from)?;
             Ok(format!("원래 자리로: {}", from.display()))
+        }
+        Change::Copied { to, .. } => {
+            trash(to)?;
+            Ok(format!("복사본을 휴지통으로: {}", to.display()))
         }
     }
 }
@@ -167,5 +204,34 @@ mod tests {
         assert!(!a.exists() && b.exists());
         undo(&change).unwrap();
         assert!(a.exists() && !b.exists());
+    }
+
+    #[test]
+    fn copy_dir_with_replace_then_undo() {
+        let dir = temp_dir("copy");
+        let src = dir.join("g/skills/foo");
+        fs::create_dir_all(src.join("refs")).unwrap();
+        fs::write(src.join("SKILL.md"), "---\nname: foo\n---\n").unwrap();
+        fs::write(src.join("refs/a.txt"), "a").unwrap();
+        let dst = dir.join("p/skills/bar");
+        let change = copy_to(&src, &dst, Some((&dst.join("SKILL.md"), "---\nname: bar\n---\n"))).unwrap();
+        assert_eq!(fs::read_to_string(dst.join("SKILL.md")).unwrap(), "---\nname: bar\n---\n");
+        assert_eq!(fs::read_to_string(dst.join("refs/a.txt")).unwrap(), "a");
+        // 원본은 그대로
+        assert_eq!(fs::read_to_string(src.join("SKILL.md")).unwrap(), "---\nname: foo\n---\n");
+        // 이미 있으면 거절
+        assert!(copy_to(&src, &dst, None).is_err());
+        // undo 는 복사본만 치운다 (휴지통 위치는 홈 아래라 여기서는 Change 만 확인)
+        assert!(matches!(change, Change::Copied { .. }));
+    }
+
+    #[test]
+    fn copy_file_refuses_replace_outside_target() {
+        let dir = temp_dir("copy-out");
+        let src = dir.join("a.md");
+        fs::write(&src, "x").unwrap();
+        let dst = dir.join("b.md");
+        assert!(copy_to(&src, &dst, Some((&dir.join("c.md"), "y"))).is_err());
+        assert!(!dst.exists(), "실패하면 반쯤 만든 복사본을 지운다");
     }
 }
