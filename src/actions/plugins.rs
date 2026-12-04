@@ -2,6 +2,7 @@
 //!
 //! - 설치됨: `space` 켜기/끄기 · `U` 업데이트 · `x` 제거
 //! - 찾아보기(`tab`): 알려진 마켓플레이스의 플러그인 · `/` 필터 · `⏎` 범위 고르고 설치
+//! - 마켓플레이스(`tab`): `a` 추가 · `U` 업데이트 · `R` 모두 업데이트 · `x` 제거
 //!
 //! 모두 `claude plugin …` 명령을 확인 창에 그대로 보여 준 뒤 `Pending::Run` 으로 실행한다.
 
@@ -11,12 +12,33 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::text::{Line, Span};
 
 use crate::app::{Action, App, Pending};
-use crate::marketplace::{self, Catalog, MarketPlugin, SCOPES};
+use crate::marketplace::{self, Catalog, Market, MarketPlugin, SCOPES};
+
+/// Plugins 탭 안의 세 화면. `tab` 으로 차례로 바뀐다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Installed,
+    Browse,
+    Markets,
+}
+
+/// 마켓플레이스 추가 입력 창.
+#[derive(Default)]
+pub struct AddForm {
+    pub source: String,
+    /// SCOPES 번호
+    pub scope: usize,
+    pub error: Option<&'static str>,
+}
 
 /// Plugins 탭이 기억하는 화면 상태.
 #[derive(Default)]
 pub struct State {
-    pub browse: bool,
+    pub view: View,
+    pub markets: Vec<Market>,
+    pub market_sel: usize,
+    pub adding: Option<AddForm>,
     pub catalog: Catalog,
     pub filter: String,
     /// `/` 로 필터를 입력하는 중
@@ -57,6 +79,10 @@ pub fn is_installed(app: &App, id: &str) -> bool {
 }
 
 pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Action> {
+    if app.plugins.adding.is_some() {
+        add_form_key(app, key);
+        return Some(Action::None);
+    }
     if app.plugins.scope_pick.is_some() {
         scope_key(app, key);
         return Some(Action::None);
@@ -66,24 +92,51 @@ pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Action> {
         return Some(Action::None);
     }
     if key.code == KeyCode::Tab {
-        app.plugins.browse = !app.plugins.browse;
-        if app.plugins.browse {
-            load_catalog(app);
-        }
+        app.plugins.view = match app.plugins.view {
+            View::Installed => View::Browse,
+            View::Browse => View::Markets,
+            View::Markets => View::Installed,
+        };
+        refresh(app);
         app.status = None;
         return Some(Action::None);
     }
-    if app.plugins.browse {
-        browse_key(app, key)
-    } else {
-        installed_key(app, key)
+    match app.plugins.view {
+        View::Installed => installed_key(app, key),
+        View::Browse => browse_key(app, key),
+        View::Markets => markets_key(app, key),
+    }
+}
+
+/// 지금 화면이 쓰는 마켓 목록 · 카탈로그를 다시 읽는다 (화면 전환, 작업이 끝난 뒤).
+pub fn refresh(app: &mut App) {
+    match app.plugins.view {
+        View::Installed => {}
+        View::Browse => load_catalog(app),
+        View::Markets => {
+            app.plugins.markets = marketplace::load_markets(&claude_dir(app));
+            let n = app.plugins.markets.len();
+            app.plugins.market_sel = app.plugins.market_sel.min(n.saturating_sub(1));
+        }
     }
 }
 
 pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
-    if app.plugins.browse {
-        vec![
+    if app.plugins.adding.is_some() {
+        return vec![("⏎", "추가"), ("tab", "범위"), ("esc", "취소")];
+    }
+    if app.plugins.view == View::Markets {
+        return vec![
             ("tab", "설치됨"),
+            ("a", "추가"),
+            ("U", "업데이트"),
+            ("R", "모두 업데이트"),
+            ("x", "제거"),
+        ];
+    }
+    if app.plugins.view == View::Browse {
+        vec![
+            ("tab", "마켓플레이스"),
             ("/", "필터"),
             ("⏎", "설치"),
             ("esc", "돌아가기"),
@@ -188,6 +241,137 @@ fn installed_key(app: &mut App, key: KeyEvent) -> Option<Action> {
     Some(Action::None)
 }
 
+// ── 마켓플레이스 ──────────────────────────────────────────
+
+fn markets_key(app: &mut App, key: KeyEvent) -> Option<Action> {
+    let n = app.plugins.markets.len();
+    let st = &mut app.plugins;
+    let clamp = |i: isize| i.clamp(0, n.saturating_sub(1) as isize) as usize;
+    match key.code {
+        KeyCode::Down | KeyCode::Char('j') => st.market_sel = clamp(st.market_sel as isize + 1),
+        KeyCode::Up | KeyCode::Char('k') => st.market_sel = clamp(st.market_sel as isize - 1),
+        KeyCode::Esc => st.view = View::Installed,
+        KeyCode::Char('a') => st.adding = Some(AddForm::default()),
+        KeyCode::Char('R') => {
+            let argv = marketplace::market_update_argv(None);
+            let mut body = command_lines(&argv);
+            body.push(Line::raw(format!(
+                "등록된 마켓플레이스 {n}개를 출처에서 다시 받아요."
+            )));
+            app.confirm(
+                "마켓플레이스 모두 업데이트",
+                body,
+                "업데이트",
+                Pending::Run {
+                    label: "마켓 모두 업데이트".into(),
+                    argv,
+                },
+            );
+        }
+        KeyCode::Char('U') => {
+            let m = st.markets.get(st.market_sel)?.clone();
+            let argv = marketplace::market_update_argv(Some(&m.name));
+            let mut body = command_lines(&argv);
+            body.push(Line::raw(format!("출처: {}", m.source_text)));
+            app.confirm(
+                "마켓플레이스 업데이트",
+                body,
+                "업데이트",
+                Pending::Run {
+                    label: format!("마켓 업데이트 {}", m.name),
+                    argv,
+                },
+            );
+        }
+        KeyCode::Char('x') => {
+            let m = st.markets.get(st.market_sel)?.clone();
+            let argv = marketplace::market_remove_argv(&m.name);
+            let mut body = command_lines(&argv);
+            body.push(Line::raw(format!("출처: {}", m.source_text)));
+            body.push(Line::raw(
+                "모든 범위(사용자 · 프로젝트 · 로컬)의 선언에서 지워요.",
+            ));
+            let used: Vec<String> = app
+                .snap
+                .plugins
+                .iter()
+                .filter(|p| p.marketplace == m.name)
+                .map(|p| p.name.clone())
+                .collect();
+            if !used.is_empty() {
+                body.push(Line::styled(
+                    format!(
+                        "⚠ 이 마켓에서 설치한 플러그인 {}개: {} — 함께 어떻게 될지는 claude 가 정해요.",
+                        used.len(),
+                        used.join(", ")
+                    ),
+                    warn(),
+                ));
+            }
+            app.confirm(
+                "마켓플레이스 제거",
+                body,
+                "제거",
+                Pending::Run {
+                    label: format!("마켓 제거 {}", m.name),
+                    argv,
+                },
+            );
+        }
+        _ => return None,
+    }
+    Some(Action::None)
+}
+
+fn add_form_key(app: &mut App, key: KeyEvent) {
+    let Some(form) = app.plugins.adding.as_mut() else {
+        return;
+    };
+    match key.code {
+        KeyCode::Esc => app.plugins.adding = None,
+        KeyCode::Tab | KeyCode::BackTab => form.scope = (form.scope + 1) % SCOPES.len(),
+        KeyCode::Backspace => {
+            form.source.pop();
+            form.error = None;
+        }
+        KeyCode::Char(c) => {
+            form.source.push(c);
+            form.error = None;
+        }
+        KeyCode::Enter => match marketplace::check_source(&form.source) {
+            Err(why) => form.error = Some(why),
+            Ok(()) => {
+                let source = form.source.trim().to_string();
+                let scope = SCOPES[form.scope];
+                app.plugins.adding = None;
+                let argv = marketplace::market_add_argv(&source, scope);
+                let mut body = command_lines(&argv);
+                body.push(Line::raw(format!(
+                    "범위: {}",
+                    marketplace::scope_label(scope)
+                )));
+                if scope != "user" {
+                    body.push(Line::raw(format!("폴더: {}", app.cwd.display())));
+                }
+                body.push(Line::styled(
+                    "마켓플레이스는 플러그인 목록일 뿐이에요. 설치는 찾아보기에서 따로 해요.",
+                    ratatui::style::Style::new().fg(crate::ui::theme::MUTED),
+                ));
+                app.confirm(
+                    "마켓플레이스 추가",
+                    body,
+                    "추가",
+                    Pending::Run {
+                        label: format!("마켓 추가 {source}"),
+                        argv,
+                    },
+                );
+            }
+        },
+        _ => {}
+    }
+}
+
 // ── 찾아보기 ──────────────────────────────────────────────
 
 fn browse_key(app: &mut App, key: KeyEvent) -> Option<Action> {
@@ -213,7 +397,7 @@ fn browse_key(app: &mut App, key: KeyEvent) -> Option<Action> {
             st.filter.clear();
             st.sel = 0;
         }
-        KeyCode::Esc => st.browse = false,
+        KeyCode::Esc => st.view = View::Installed,
         KeyCode::Enter => {
             if st.selected().is_some() {
                 st.scope_pick = Some(0);

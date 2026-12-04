@@ -1,4 +1,4 @@
-//! 3 · Plugins: [설치됨 · 찾아보기] 두 화면과 아래쪽 작업 기록.
+//! 3 · Plugins: [설치됨 · 찾아보기 · 마켓플레이스] 세 화면과 아래쪽 작업 기록.
 
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table, Ta
 use super::common_lists::{dot_or, kv};
 use super::theme::*;
 use super::{bold, fg, panel, tilde};
-use crate::actions::plugins::{component_lines, is_installed};
+use crate::actions::plugins::{View, component_lines, is_installed};
 use crate::app::App;
 use crate::jobs::JobState;
 use crate::marketplace::{self, SCOPES};
@@ -28,14 +28,17 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     ])
     .areas(area);
     draw_switch(frame, switch, app);
-    if app.plugins.browse {
-        draw_browse(frame, body, app);
-    } else {
-        draw_installed(frame, body, app);
+    match app.plugins.view {
+        View::Installed => draw_installed(frame, body, app),
+        View::Browse => draw_browse(frame, body, app),
+        View::Markets => draw_markets(frame, body, app),
     }
     draw_jobs(frame, log, app);
     if let Some(i) = app.plugins.scope_pick {
         draw_scope_pick(frame, i, app);
+    }
+    if app.plugins.adding.is_some() {
+        draw_add_form(frame, app);
     }
 }
 
@@ -50,11 +53,16 @@ fn draw_switch(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(format!(" {text} "), fg(MUTED))
         }
     };
-    let browse = app.plugins.browse;
+    let view = app.plugins.view;
     let spans = vec![
-        seg(&format!("설치됨 {}", app.snap.plugins.len()), !browse),
+        seg(
+            &format!("설치됨 {}", app.snap.plugins.len()),
+            view == View::Installed,
+        ),
         Span::styled("·", fg(DIM)),
-        seg("찾아보기", browse),
+        seg("찾아보기", view == View::Browse),
+        Span::styled("·", fg(DIM)),
+        seg("마켓플레이스", view == View::Markets),
         Span::styled("   tab 으로 전환", fg(DIM)),
     ];
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
@@ -174,6 +182,180 @@ fn draw_browse(frame: &mut Frame, area: Rect, app: &App) {
             .block(panel(name, TEXT)),
         detail,
     );
+}
+
+fn draw_markets(frame: &mut Frame, area: Rect, app: &App) {
+    let st = &app.plugins;
+    let table_h = (st.markets.len() as u16 + 3)
+        .min(area.height.saturating_sub(8))
+        .max(4);
+    let [top, bottom] =
+        Layout::vertical([Constraint::Length(table_h), Constraint::Min(0)]).areas(area);
+
+    let installed = |name: &str| {
+        app.snap
+            .plugins
+            .iter()
+            .filter(|p| p.marketplace == name)
+            .count()
+    };
+    let header =
+        Row::new(["이름", "출처", "플러그인", "설치함", "마지막 업데이트"]).style(fg(MUTED));
+    let rows: Vec<Row> = st
+        .markets
+        .iter()
+        .map(|m| {
+            Row::new(vec![
+                Cell::from(m.name.clone()),
+                Cell::from(Span::styled(m.source_text.clone(), fg(MUTED))),
+                match m.plugins {
+                    Some(n) => Cell::from(n.to_string()),
+                    None => Cell::from(Span::styled("?", fg(YELLOW))),
+                },
+                dot_or(installed(&m.name)),
+                Cell::from(Span::styled(
+                    m.last_updated
+                        .get(..10)
+                        .unwrap_or(&m.last_updated)
+                        .to_string(),
+                    fg(MUTED),
+                )),
+            ])
+        })
+        .collect();
+    let widths = [
+        Constraint::Length(26),
+        Constraint::Min(30),
+        Constraint::Length(9),
+        Constraint::Length(7),
+        Constraint::Length(16),
+    ];
+    let table = Table::new(rows, widths)
+        .header(header)
+        .block(panel(format!("마켓플레이스 {}", st.markets.len()), BLUE))
+        .row_highlight_style(Style::new().bg(SEL_BG))
+        .highlight_symbol("▸ ");
+    let mut state = TableState::default().with_selected(Some(st.market_sel));
+    frame.render_stateful_widget(table, top, &mut state);
+
+    let mut info = Vec::new();
+    match st.markets.get(st.market_sel) {
+        Some(m) => {
+            info.push(kv("출처", m.source_text.clone()));
+            info.push(kv("받은 곳", tilde(&m.location, &app.snap.home)));
+            let declared: Vec<Span> = app
+                .snap
+                .settings
+                .iter()
+                .find(|s| s.key == "extraKnownMarketplaces")
+                .map(|s| {
+                    s.layers
+                        .iter()
+                        .filter(|(_, v)| v.get(&m.name).is_some())
+                        .map(|(src, _)| super::badge(src))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut line = vec![Span::styled(super::pad("선언", 8), fg(MUTED))];
+            if declared.is_empty() {
+                line.push(Span::styled(
+                    "settings 에 선언 없음 (claude 가 기억하는 마켓)",
+                    fg(DIM),
+                ));
+            } else {
+                line.extend(declared);
+                line.push(Span::styled("  extraKnownMarketplaces", fg(DIM)));
+            }
+            info.push(Line::from(line));
+            if m.plugins.is_none() {
+                info.push(Line::styled(
+                    "⚠ marketplace.json 을 읽지 못했어요 — U 로 다시 받아 보세요.",
+                    fg(YELLOW),
+                ));
+            }
+        }
+        None => info.push(Line::styled(
+            "등록된 마켓플레이스가 없어요. a 로 추가하세요.",
+            fg(DIM),
+        )),
+    }
+    info.push(Line::default());
+    info.push(Line::styled(
+        "a 추가 (owner/repo · https://… · 경로) · U 업데이트 · R 모두 업데이트 · x 제거",
+        fg(DIM),
+    ));
+    let title = st
+        .markets
+        .get(st.market_sel)
+        .map_or("마켓플레이스".to_string(), |m| m.name.clone());
+    frame.render_widget(
+        Paragraph::new(info)
+            .wrap(Wrap { trim: false })
+            .block(panel(title, TEXT)),
+        bottom,
+    );
+}
+
+fn draw_add_form(frame: &mut Frame, app: &App) {
+    let Some(form) = &app.plugins.adding else {
+        return;
+    };
+    let [row] = Layout::vertical([Constraint::Length(12)])
+        .flex(Flex::Center)
+        .areas(frame.area());
+    let [cell] = Layout::horizontal([Constraint::Length(80.min(frame.area().width))])
+        .flex(Flex::Center)
+        .areas(row);
+    frame.render_widget(Clear, cell);
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(fg(BLUE))
+        .style(Style::new().bg(BAR_BG))
+        .title(Span::styled(" 마켓플레이스 추가 ", bold(BLUE)));
+    let scopes: Vec<Span> = SCOPES
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| {
+            let style = if i == form.scope {
+                Style::new().bg(BLUE).fg(INK).add_modifier(Modifier::BOLD)
+            } else {
+                fg(MUTED)
+            };
+            [Span::styled(format!(" {s} "), style), Span::raw(" ")]
+        })
+        .collect();
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled(super::pad("출처", 8), fg(MUTED)),
+            Span::styled(form.source.clone(), fg(TEXT)),
+            Span::styled("▏", fg(BLUE)),
+        ]),
+        Line::from(
+            [Span::styled(super::pad("범위", 8), fg(MUTED))]
+                .into_iter()
+                .chain(scopes)
+                .collect::<Vec<_>>(),
+        ),
+        Line::styled(
+            format!("        {}", marketplace::scope_label(SCOPES[form.scope])),
+            fg(DIM),
+        ),
+        Line::default(),
+        Line::styled("예: handpape/team-claude-plugins", fg(DIM)),
+        Line::styled(
+            "    https://example.com/marketplace.json · ./my-plugins",
+            fg(DIM),
+        ),
+    ];
+    if let Some(err) = form.error {
+        lines.push(Line::styled(format!("⚠ {err}"), fg(YELLOW)));
+    }
+    lines.push(Line::default());
+    lines.push(Line::styled(
+        "⏎ 다음(확인 창) · tab 범위 바꾸기 · esc 취소",
+        fg(DIM),
+    ));
+    frame.render_widget(Paragraph::new(lines).block(block), cell);
 }
 
 fn draw_jobs(frame: &mut Frame, area: Rect, app: &App) {

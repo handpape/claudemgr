@@ -273,6 +273,120 @@ pub fn install_argv(name: &str, market: &str, scope: &str) -> Vec<String> {
     argv(&["claude", "plugin", "install", &id, "--scope", scope])
 }
 
+// ── 마켓플레이스 ──────────────────────────────────────────
+
+/// 등록된 마켓플레이스 하나 (`known_marketplaces.json`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Market {
+    pub name: String,
+    /// "github owner/repo", "url https://…", "path /…"
+    pub source_text: String,
+    pub location: PathBuf,
+    /// ISO 시각 문자열 그대로 (없으면 빈 값)
+    pub last_updated: String,
+    /// marketplace.json 의 플러그인 수 (못 읽으면 None)
+    pub plugins: Option<usize>,
+}
+
+pub fn describe_source(src: &Value) -> String {
+    let kind = src.get("source").and_then(Value::as_str).unwrap_or("?");
+    let detail = ["repo", "url", "path"]
+        .iter()
+        .find_map(|k| src.get(*k).and_then(Value::as_str))
+        .unwrap_or("");
+    format!("{kind} {detail}").trim().to_string()
+}
+
+pub fn load_markets(claude: &Path) -> Vec<Market> {
+    let Some(known) = read_json(&claude.join("plugins/known_marketplaces.json")) else {
+        return Vec::new();
+    };
+    parse_markets(&known, claude)
+}
+
+pub fn parse_markets(known: &Value, claude: &Path) -> Vec<Market> {
+    let mut out: Vec<Market> = known
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, info)| {
+            let location = info
+                .get("installLocation")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| claude.join("plugins/marketplaces").join(name));
+            let plugins = read_json(&location.join(".claude-plugin/marketplace.json")).map(|v| {
+                v.get("plugins")
+                    .and_then(Value::as_array)
+                    .map_or(0, |a| a.len())
+            });
+            Market {
+                name: name.clone(),
+                source_text: info.get("source").map(describe_source).unwrap_or_default(),
+                last_updated: info
+                    .get("lastUpdated")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                location,
+                plugins,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// `claude plugin marketplace add <source> --scope s`
+pub fn market_add_argv(source: &str, scope: &str) -> Vec<String> {
+    argv(&[
+        "claude",
+        "plugin",
+        "marketplace",
+        "add",
+        source,
+        "--scope",
+        scope,
+    ])
+}
+
+/// `claude plugin marketplace update [name]` — 이름이 없으면 모두.
+pub fn market_update_argv(name: Option<&str>) -> Vec<String> {
+    let mut v = argv(&["claude", "plugin", "marketplace", "update"]);
+    if let Some(n) = name {
+        v.push(n.to_string());
+    }
+    v
+}
+
+/// `claude plugin marketplace remove <name>` — 범위를 빼면 모든 범위의 선언에서 지운다.
+pub fn market_remove_argv(name: &str) -> Vec<String> {
+    argv(&["claude", "plugin", "marketplace", "remove", name])
+}
+
+/// 추가할 출처 입력이 그럴듯한지. 실제 확인은 CLI 가 한다.
+pub fn check_source(source: &str) -> Result<(), &'static str> {
+    let s = source.trim();
+    if s.is_empty() {
+        return Err("출처를 입력하세요 (owner/repo, URL, 경로)");
+    }
+    if s.contains(char::is_whitespace) {
+        return Err("공백이 들어 있어요");
+    }
+    let looks_ok = s.starts_with("https://")
+        || s.starts_with("git@")
+        || s.starts_with('/')
+        || s.starts_with("./")
+        || s.starts_with("../")
+        || s.starts_with('~')
+        || s.split('/').filter(|p| !p.is_empty()).count() == 2;
+    if looks_ok {
+        Ok(())
+    } else {
+        Err("owner/repo, https://…, git@…, 경로 중 하나로 적어 주세요")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,5 +473,55 @@ mod tests {
         );
         assert!(install_for(&all, "b@m", Path::new("/p")).is_none());
         assert!(install_for(&all, "c@m", Path::new("/p")).is_none());
+    }
+
+    #[test]
+    fn markets_and_market_commands() {
+        let known = json!({
+            "b-team": {"source": {"source": "github", "repo": "o/team"}, "installLocation": "/nope/b", "lastUpdated": "2026-11-21T01:39:31Z"},
+            "a-local": {"source": {"source": "directory", "path": "/x/m"}}
+        });
+        let list = parse_markets(&known, Path::new("/home/.claude"));
+        assert_eq!(list[0].name, "a-local");
+        assert_eq!(list[0].source_text, "directory /x/m");
+        assert_eq!(
+            list[0].location,
+            PathBuf::from("/home/.claude/plugins/marketplaces/a-local")
+        );
+        assert_eq!(list[1].source_text, "github o/team");
+        assert_eq!(list[1].plugins, None);
+        assert_eq!(
+            market_add_argv("o/r", "project").join(" "),
+            "claude plugin marketplace add o/r --scope project"
+        );
+        assert_eq!(
+            market_update_argv(None).join(" "),
+            "claude plugin marketplace update"
+        );
+        assert_eq!(
+            market_update_argv(Some("m")).join(" "),
+            "claude plugin marketplace update m"
+        );
+        assert_eq!(
+            market_remove_argv("m").join(" "),
+            "claude plugin marketplace remove m"
+        );
+    }
+
+    #[test]
+    fn source_check() {
+        for ok in [
+            "owner/repo",
+            "https://example.com/m.json",
+            "git@github.com:o/r.git",
+            "./plugins",
+            "~/m",
+            "/abs",
+        ] {
+            assert!(check_source(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "  ", "just-a-name", "a b/c"] {
+            assert!(check_source(bad).is_err(), "{bad}");
+        }
     }
 }

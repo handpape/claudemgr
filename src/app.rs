@@ -119,6 +119,7 @@ impl App {
 
     pub fn reload(&mut self) {
         self.snap = scan::scan(&self.cwd);
+        actions::plugins::refresh(self);
         for tab in 0..TABS.len() {
             let n = self.len(tab);
             self.sel[tab] = self.sel[tab].min(n.saturating_sub(1));
