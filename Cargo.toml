@@ -1,0 +1,10 @@
+[package]
+name = "claudemgr"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+dirs = "7.0.0"
+ratatui = "0.30"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
