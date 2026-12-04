@@ -61,6 +61,8 @@ pub struct App {
     pub modal: Option<Modal>,
     pub history: Vec<Change>,
     pub jobs: Jobs,
+    /// Plugins 탭의 설치됨 / 찾아보기 상태
+    pub plugins: actions::plugins::State,
 }
 
 impl App {
@@ -76,6 +78,7 @@ impl App {
             modal: None,
             history: Vec::new(),
             jobs: Jobs::default(),
+            plugins: Default::default(),
         }
     }
 
