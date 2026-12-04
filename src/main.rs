@@ -2,6 +2,7 @@ mod actions;
 mod app;
 mod fsops;
 mod jobs;
+mod marketplace;
 mod model;
 mod scan;
 mod ui;
@@ -25,6 +26,8 @@ fn main() -> Result<()> {
     let cwd = cwd
         .canonicalize()
         .with_context(|| format!("폴더를 찾을 수 없어요: {}", cwd.display()))?;
+    // `claude plugin install --scope project` 같은 명령이 이 폴더를 기준으로 돌도록
+    env::set_current_dir(&cwd)?;
 
     let mut app = App::new(cwd);
     let mut terminal = ratatui::init();

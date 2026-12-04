@@ -65,6 +65,8 @@ pub struct App {
     pub jobs: Jobs,
     /// 2 · CLAUDE.md 탭의 앱 안 편집기
     pub memory_editor: Option<actions::memory::Editor>,
+    /// Plugins 탭의 설치됨 / 찾아보기 상태
+    pub plugins: actions::plugins::State,
 }
 
 impl App {
@@ -81,6 +83,7 @@ impl App {
             history: Vec::new(),
             jobs: Jobs::default(),
             memory_editor: None,
+            plugins: Default::default(),
         }
     }
 
