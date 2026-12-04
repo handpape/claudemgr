@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::merge;
 use crate::model::*;
 
 pub const MANAGED_DIR: &str = "/Library/Application Support/ClaudeCode";
@@ -123,8 +124,7 @@ fn scan_memory(claude: &Path, cwd: &Path) -> Vec<MemoryFile> {
 
 type RawSettings = Vec<(Source, Value)>;
 
-/// 우선순위가 낮은 것부터 읽어 최상위 키 단위로 덮어쓴다.
-/// (실제 Claude Code 는 permissions 같은 일부 배열을 합치지만, 뼈대에서는 덮어쓰기로 보여 준다.)
+/// 우선순위가 낮은 것부터 읽어 Claude Code 규칙대로 합친다 (merge.rs).
 fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>, RawSettings) {
     let files = [
         (Source::Global, claude.join("settings.json")),
@@ -150,15 +150,15 @@ fn scan_settings(claude: &Path, cwd: &Path) -> (Vec<SettingsFile>, Vec<Setting>,
         if let Some(Value::Object(obj)) = &value {
             for (key, val) in obj {
                 if let Some(s) = merged.iter_mut().find(|s| &s.key == key) {
-                    let old = std::mem::replace(&mut s.source, source.clone());
-                    s.overridden.push(old);
-                    s.value = val.clone();
+                    s.value = merge::merge_value(&s.value, val, key, &source);
+                    s.source = source.clone();
+                    s.layers.push((source.clone(), val.clone()));
                 } else {
                     merged.push(Setting {
                         key: key.clone(),
                         value: val.clone(),
                         source: source.clone(),
-                        overridden: Vec::new(),
+                        layers: vec![(source.clone(), val.clone())],
                     });
                 }
             }

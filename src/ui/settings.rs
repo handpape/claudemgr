@@ -10,7 +10,8 @@ use serde_json::Value;
 use super::theme::*;
 use super::{badge, bold, fg, lr, panel, tilde};
 use crate::app::App;
-use crate::scan::mask_values;
+use crate::merge::{self, Seg};
+use crate::model::{Setting, Source};
 use super::common_lists::selectable_list;
 
 // ── 6 · Settings · Hooks ──────────────────────────────────
@@ -45,7 +46,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                     Span::styled(format!("{:<24}", st.key), fg(TEXT)),
                     Span::styled(summary(&st.value), fg(MUTED)),
                 ],
-                vec![badge(&st.source)],
+                badges(st.sources()),
                 w,
             ))
         })
@@ -81,28 +82,18 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         Layout::vertical([Constraint::Percentage(45), Constraint::Min(0)]).areas(right);
 
     if let Some(st) = s.settings.get(app.selected()) {
-        let mut value = st.value.clone();
-        if st.key == "env"
-            && let Some(obj) = value.as_object_mut()
-        {
-            mask_values(obj);
-        }
-        let mut lines = vec![Line::from(vec![
-            Span::styled("출처 ", fg(MUTED)),
-            badge(&st.source),
-            Span::raw(format!(" {}", st.source.label())),
-        ])];
-        if !st.overridden.is_empty() {
-            let mut spans = vec![Span::styled("덮어씀 ", fg(MUTED))];
-            for o in &st.overridden {
-                spans.push(badge(o));
-                spans.push(Span::raw(" "));
-            }
-            lines.push(Line::from(spans));
+        let vw = value_area.width.saturating_sub(2);
+        let mut lines = vec![Line::from(
+            [Span::styled("정의한 범위 ", fg(MUTED))]
+                .into_iter()
+                .chain(badges(st.sources()))
+                .collect::<Vec<_>>(),
+        )];
+        for note in rule_notes(st) {
+            lines.push(Line::styled(format!("· {note}"), fg(DIM)));
         }
         lines.push(Line::default());
-        let json = serde_json::to_string_pretty(&value).unwrap_or_default();
-        lines.extend(json.lines().map(|l| Line::styled(l.to_string(), fg(TEXT))));
+        tree(&st.value, &mut Vec::new(), 0, st, vw, &mut lines);
         frame.render_widget(
             Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((app.scroll[app.tab], 0)).block(panel(st.key.clone(), TEXT)),
             value_area,
@@ -131,4 +122,88 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         Paragraph::new(lines).wrap(Wrap { trim: false }).block(panel(format!("Hooks {}", s.hooks.len()), YELLOW)),
         hooks_area,
     );
+}
+
+/// 여러 범위 배지를 `[G]+[P]` 처럼 잇는다.
+fn badges<'a>(sources: impl Iterator<Item = &'a Source>) -> Vec<Span<'static>> {
+    let mut out = Vec::new();
+    for (i, s) in sources.enumerate() {
+        if i > 0 {
+            out.push(Span::styled("+", fg(DIM)));
+        }
+        out.push(badge(s));
+    }
+    out
+}
+
+/// 이 키에 적용되는 합치기 규칙을 짧게.
+fn rule_notes(st: &Setting) -> Vec<&'static str> {
+    let mut notes = Vec::new();
+    match st.key.as_str() {
+        "fallbackModel" | "modelPicker" => notes.push("값 전체를 우선순위가 가장 높은 범위에서 가져와요"),
+        "availableModels" => notes.push("관리 정책에 있으면 그 목록만, 아니면 범위별 목록을 합쳐요"),
+        "permissions" => {
+            notes.push("목록(allow · ask · deny …)은 모든 범위의 항목을 합쳐요");
+            notes.push("deny → ask → allow 순서로 보고, 어느 범위의 deny 든 allow 보다 먼저예요");
+            let project_allow = st.layers.iter().any(|(s, v)| {
+                *s == Source::Project && v.get("allow").is_some_and(|a| a.as_array().is_some_and(|a| !a.is_empty()))
+            });
+            if project_allow {
+                notes.push("프로젝트 settings.json 의 allow 는 폴더를 신뢰한 뒤에만 적용돼요");
+            }
+        }
+        "env" | "hooks" | "enabledPlugins" => {
+            notes.push("키 단위로 합쳐 보여 줘요 (공식 문서에 합치기 방식 명시 없음)")
+        }
+        _ if st.layers.len() > 1 => notes.push("목록은 합치고, 단일 값은 우선순위가 높은 범위가 이겨요"),
+        _ => {}
+    }
+    notes
+}
+
+fn is_leaf(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => o.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        _ => true,
+    }
+}
+
+/// 합친 값을 들여쓴 트리로, 줄마다 어느 범위에서 왔는지 배지를 붙인다.
+fn tree(v: &Value, path: &mut Vec<Seg>, depth: usize, st: &Setting, width: u16, out: &mut Vec<Line<'static>>) {
+    let indent = "  ".repeat(depth);
+    match v {
+        Value::Object(o) if !o.is_empty() => {
+            for (k, child) in o {
+                path.push(Seg::Key(k.clone()));
+                if is_leaf(child) {
+                    leaf(&format!("{indent}{k}: "), child, path, st, width, out);
+                } else {
+                    out.push(Line::styled(format!("{indent}{k}:"), fg(MUTED)));
+                    tree(child, path, depth + 1, st, width, out);
+                }
+                path.pop();
+            }
+        }
+        Value::Array(a) if !a.is_empty() => {
+            for (i, item) in a.iter().enumerate() {
+                path.push(Seg::Index(i));
+                leaf(&format!("{indent}- "), item, path, st, width, out);
+                path.pop();
+            }
+        }
+        _ => leaf(&indent, v, path, st, width, out),
+    }
+}
+
+fn leaf(prefix: &str, v: &Value, path: &[Seg], st: &Setting, width: u16, out: &mut Vec<Line<'static>>) {
+    let secret = st.key == "env" && v.is_string();
+    let text = if secret { "••••".to_string() } else { v.to_string() };
+    let origin = merge::origin(&st.layers, path, v);
+    let mut right = badges(origin.from.iter());
+    if !origin.overridden.is_empty() {
+        right.push(Span::styled("  덮어씀 ", fg(DIM)));
+        right.extend(badges(origin.overridden.iter()));
+    }
+    out.push(lr(vec![Span::styled(format!("{prefix}{text}"), fg(TEXT))], right, width));
 }

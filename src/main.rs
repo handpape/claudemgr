@@ -3,6 +3,7 @@ mod app;
 mod fsops;
 mod jobs;
 mod marketplace;
+mod merge;
 mod model;
 mod scan;
 mod ui;

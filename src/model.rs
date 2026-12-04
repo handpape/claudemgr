@@ -80,14 +80,23 @@ pub struct SettingsFile {
     pub keys: usize,
 }
 
-/// 여러 settings 파일을 최상위 키 기준으로 합친 결과.
+/// 여러 settings 파일을 합친 최상위 키 하나 (규칙: merge.rs).
 #[derive(Clone, Debug)]
 pub struct Setting {
     pub key: String,
+    /// 합친 결과
     pub value: Value,
+    /// 이 키를 정의한 범위 중 우선순위가 가장 높은 곳
     pub source: Source,
-    /// 이 키를 정의했지만 우선순위에서 밀린 출처들
-    pub overridden: Vec<Source>,
+    /// 이 키를 정의한 범위별 원래 값, 낮은 우선순위부터
+    pub layers: Vec<(Source, Value)>,
+}
+
+impl Setting {
+    /// 이 키를 정의한 범위들
+    pub fn sources(&self) -> impl Iterator<Item = &Source> {
+        self.layers.iter().map(|(s, _)| s)
+    }
 }
 
 #[derive(Clone, Debug)]
