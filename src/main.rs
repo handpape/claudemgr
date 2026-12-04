@@ -47,6 +47,16 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         match app.on_key(key) {
             Action::None => {}
             Action::Quit => return Ok(()),
+            Action::EditCopy(path) => {
+                ratatui::restore();
+                let result = edit_copy(&path);
+                *terminal = ratatui::init();
+                match result {
+                    Ok(Some((original, new))) => app.confirm_write(path, &original, new),
+                    Ok(None) => app.status = Some("바뀐 것이 없어요".into()),
+                    Err(e) => app.status = Some(format!("편집기를 열지 못했어요: {e:#}")),
+                }
+            }
             Action::Edit(path) => {
                 ratatui::restore();
                 let result = open_in_editor(&path);
@@ -59,6 +69,20 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
             }
         }
     }
+}
+
+/// 사본을 편집기로 연다. 바뀌었으면 (원본, 새 내용).
+fn edit_copy(path: &Path) -> Result<Option<(String, String)>> {
+    let original = std::fs::read_to_string(path).unwrap_or_default();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let dir = fsops::data_dir().join("tmp");
+    std::fs::create_dir_all(&dir)?;
+    let tmp = dir.join(name);
+    std::fs::write(&tmp, &original)?;
+    let edited = open_in_editor(&tmp).and_then(|()| Ok(std::fs::read_to_string(&tmp)?));
+    let _ = std::fs::remove_file(&tmp);
+    let new = edited?;
+    Ok((new != original).then_some((original, new)))
 }
 
 /// $VISUAL → $EDITOR → vi. `code -w` 처럼 인자가 붙은 값도 되도록 셸로 실행한다.

@@ -82,11 +82,12 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
-    let mut keys: Vec<(&str, &str)> = vec![("1-6", "탭")];
-    if app.tab != app::TAB_OVERVIEW {
+    let editing = app.memory_editor.is_some();
+    let mut keys: Vec<(&str, &str)> = if editing { Vec::new() } else { vec![("1-6", "탭")] };
+    if app.tab != app::TAB_OVERVIEW && !editing {
         keys.extend([("j/k", "이동"), ("J/K", "스크롤")]);
     }
-    if matches!(app.tab, app::TAB_MEMORY | app::TAB_ITEMS | app::TAB_SETTINGS) {
+    if matches!(app.tab, app::TAB_MEMORY | app::TAB_ITEMS | app::TAB_SETTINGS) && !editing {
         keys.push(("e", "$EDITOR"));
     }
     keys.extend(crate::actions::hints(app));
@@ -102,6 +103,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     let right = match &app.status {
         None if running > 0 => vec![Span::styled(format!("⠋ 실행 중 {running} "), fg(YELLOW))],
         Some(msg) => vec![Span::styled(format!("{msg} "), fg(YELLOW))],
+        None if editing => Vec::new(),
         None => vec![
             Span::styled(" q ", Style::new().bg(BORDER).fg(TEXT)),
             Span::styled(" 종료 ", fg(MUTED)),

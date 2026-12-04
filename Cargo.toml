@@ -7,5 +7,6 @@ edition = "2024"
 anyhow = "1.0.105"
 dirs = "7.0.0"
 ratatui = "0.30"
+ratatui-textarea = "0.9.5"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 similar = "2"

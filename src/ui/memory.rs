@@ -49,6 +49,16 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let mut state = ListState::default().with_selected(Some(app.selected()));
     frame.render_stateful_widget(list, left, &mut state);
 
+    if let Some(editor) = &app.memory_editor {
+        let dirty = if editor.is_dirty() { " ● 저장 안 됨" } else { "" };
+        let title = format!("편집 중 · {}{dirty}", short_path(&editor.path, &s.cwd, &s.home));
+        let block = panel(title, YELLOW).border_style(fg(YELLOW));
+        let inner = block.inner(right);
+        frame.render_widget(block, right);
+        frame.render_widget(&editor.textarea, inner);
+        return;
+    }
+
     let Some(m) = s.memory.get(app.selected()) else { return };
     let title = short_path(&m.path, &s.cwd, &s.home);
     let body = if m.exists {
@@ -58,8 +68,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Line::styled("이 파일은 아직 없어요.", fg(MUTED)),
             Line::default(),
             Line::from(vec![
-                Span::styled(" e ", ratatui::style::Style::new().bg(BORDER).fg(TEXT)),
-                Span::styled(" 를 누르면 편집기에서 새로 만들 수 있어요.", fg(MUTED)),
+                Span::styled(" i ", ratatui::style::Style::new().bg(BORDER).fg(TEXT)),
+                Span::styled(" 를 누르면 새로 만들 수 있어요 (e 는 외부 편집기).", fg(MUTED)),
             ]),
         ]
     };

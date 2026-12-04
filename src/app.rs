@@ -26,8 +26,10 @@ pub const TAB_SETTINGS: usize = 5;
 pub enum Action {
     None,
     Quit,
-    /// TUI 를 잠시 내리고 $EDITOR 로 이 파일을 연다
+    /// TUI 를 잠시 내리고 $EDITOR 로 이 파일을 연다 (바로 저장됨)
     Edit(PathBuf),
+    /// 사본을 $EDITOR 로 연 뒤, 바뀐 게 있으면 diff 확인 창을 거쳐 저장한다
+    EditCopy(PathBuf),
 }
 
 /// 확인 창에서 y 를 누르면 실행할 일.
@@ -61,6 +63,8 @@ pub struct App {
     pub modal: Option<Modal>,
     pub history: Vec<Change>,
     pub jobs: Jobs,
+    /// 2 · CLAUDE.md 탭의 앱 안 편집기
+    pub memory_editor: Option<actions::memory::Editor>,
 }
 
 impl App {
@@ -76,6 +80,7 @@ impl App {
             modal: None,
             history: Vec::new(),
             jobs: Jobs::default(),
+            memory_editor: None,
         }
     }
 
@@ -111,6 +116,19 @@ impl App {
             pending,
             scroll: 0,
         });
+    }
+
+    /// 저장 전 확인 창: unified diff 와 백업 위치를 보여 준다.
+    pub fn confirm_write(&mut self, path: PathBuf, original: &str, new: String) {
+        let (mut body, added, removed) = crate::ui::diff::diff_lines(original, &new);
+        body.push(Line::default());
+        body.push(Line::raw(if path.exists() {
+            format!("백업 → {}/backups/", crate::fsops::data_dir().display())
+        } else {
+            "새 파일을 만들어요".to_string()
+        }));
+        let title = format!("저장할까요? {}  +{added} −{removed}", path.display());
+        self.confirm(title, body, "저장", Pending::Write { path, content: new });
     }
 
     /// 이벤트가 없을 때 주기적으로 불린다: 끝난 백그라운드 작업을 반영.
@@ -189,7 +207,12 @@ impl App {
 
     fn apply(&mut self, pending: Pending) {
         let result: anyhow::Result<String> = match pending {
-            Pending::Write { path, content } => fsops::write_file(&path, &content).map(|c| self.record(c)),
+            Pending::Write { path, content } => fsops::write_file(&path, &content).map(|c| {
+                if self.memory_editor.as_ref().is_some_and(|e| e.path == path) {
+                    self.memory_editor = None;
+                }
+                self.record(c)
+            }),
             Pending::Trash { path } => fsops::trash(&path).map(|c| self.record(c)),
             Pending::Move { from, to } => fsops::move_to(&from, &to).map(|c| self.record(c)),
             Pending::Run { label, argv } => {
@@ -263,7 +286,7 @@ impl App {
                 self.status = Some("관리 정책 파일은 관리자만 고칠 수 있어요".into());
                 Action::None
             }
-            Some((path, _)) => Action::Edit(path),
+            Some((path, _)) => Action::EditCopy(path),
             None => {
                 self.status = Some("이 화면에서는 열 파일이 없어요".into());
                 Action::None
