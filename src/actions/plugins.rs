@@ -1,11 +1,13 @@
 //! 3 · Plugins 탭의 관리 기능.
 //!
-//! - 설치됨: `space` 켜기/끄기 · `U` 업데이트 · `x` 제거
+//! - 설치됨: `space` 켜기/끄기 · `U` 마켓 받고 업데이트 · `A` 모두 업데이트 · `x` 제거
+//!   받아 둔 마켓 사본에 더 높은 버전이 있으면 `↑ 새 버전` 으로 표시한다.
 //! - 찾아보기(`tab`): 알려진 마켓플레이스의 플러그인 · `/` 필터 · `⏎` 범위 고르고 설치
 //! - 마켓플레이스(`tab`): `a` 추가 · `U` 업데이트 · `R` 모두 업데이트 · `x` 제거
 //!
 //! 모두 `claude plugin …` 명령을 확인 창에 그대로 보여 준 뒤 `Pending::Run` 으로 실행한다.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -13,6 +15,7 @@ use ratatui::text::{Line, Span};
 
 use crate::app::{Action, App, Pending};
 use crate::marketplace::{self, Catalog, Market, MarketPlugin, SCOPES};
+use crate::model::Plugin;
 
 /// Plugins 탭 안의 세 화면. `tab` 으로 차례로 바뀐다.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,6 +50,8 @@ pub struct State {
     pub sel: usize,
     /// 설치 범위를 고르는 중이면 고른 범위의 번호
     pub scope_pick: Option<usize>,
+    /// 받아 둔 마켓 사본에 있는 버전: 플러그인 id → 버전
+    pub latest: HashMap<String, String>,
 }
 
 impl State {
@@ -72,6 +77,12 @@ impl State {
 
 fn claude_dir(app: &App) -> PathBuf {
     app.snap.home.join(".claude")
+}
+
+/// 설치된 플러그인에 더 새 버전이 마켓에 있으면 그 버전.
+pub fn new_version<'a>(app: &'a App, p: &Plugin) -> Option<&'a str> {
+    let latest = app.plugins.latest.get(&p.id)?;
+    marketplace::is_newer(&p.version, latest).then_some(latest.as_str())
 }
 
 pub fn is_installed(app: &App, id: &str) -> bool {
@@ -110,6 +121,7 @@ pub fn on_key(app: &mut App, key: KeyEvent) -> Option<Action> {
 
 /// 지금 화면이 쓰는 마켓 목록 · 카탈로그를 다시 읽는다 (화면 전환, 작업이 끝난 뒤).
 pub fn refresh(app: &mut App) {
+    app.plugins.latest = marketplace::latest_versions(&marketplace::load_catalog(&claude_dir(app)));
     match app.plugins.view {
         View::Installed => {}
         View::Browse => load_catalog(app),
@@ -145,7 +157,8 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
         vec![
             ("tab", "찾아보기"),
             ("space", "켜기/끄기"),
-            ("U", "업데이트"),
+            ("U", "마켓 받고 업데이트"),
+            ("A", "모두 업데이트"),
             ("x", "제거"),
         ]
     }
@@ -190,17 +203,69 @@ fn installed_key(app: &mut App, key: KeyEvent) -> Option<Action> {
             let installs = marketplace::installs(&claude_dir(app));
             let scope =
                 marketplace::install_for(&installs, &p.id, &app.cwd).map(|i| i.scope.clone());
-            let argv = marketplace::update_argv(&p.id, scope.as_deref());
-            let mut body = command_lines(&argv);
-            body.push(Line::raw(format!("지금 버전: {}", p.version)));
+            let mut steps = Vec::new();
+            if !p.marketplace.is_empty() {
+                steps.push(marketplace::market_update_argv(Some(&p.marketplace)));
+            }
+            steps.push(marketplace::update_argv(&p.id, scope.as_deref()));
+            let mut body = steps_lines(&steps);
+            body.push(Line::raw(format!(
+                "마켓 {} 을(를) 출처에서 다시 받은 뒤 플러그인을 업데이트해요.",
+                p.marketplace
+            )));
+            body.push(Line::raw(match new_version(app, &p) {
+                Some(v) => format!("지금 버전: {} → 받아 둔 마켓: {v}", p.version),
+                None => format!("지금 버전: {}", p.version),
+            }));
+            body.push(Line::raw(
+                "버전을 올리지 않고 바꾼 플러그인은 업데이트되지 않을 수 있어요.",
+            ));
             body.push(restart_note());
             app.confirm(
-                "플러그인 업데이트",
+                "마켓 받고 플러그인 업데이트",
                 body,
                 "업데이트",
-                Pending::Run {
+                Pending::RunSteps {
                     label: format!("업데이트 {}", p.name),
-                    argv,
+                    steps,
+                },
+            );
+        }
+        KeyCode::Char('A') => {
+            let installs = marketplace::installs(&claude_dir(app));
+            let mut steps = vec![marketplace::market_update_argv(None)];
+            let mut skipped = Vec::new();
+            for q in &app.snap.plugins {
+                match marketplace::install_for(&installs, &q.id, &app.cwd) {
+                    Some(i) => steps.push(marketplace::update_argv(&q.id, Some(&i.scope))),
+                    None => skipped.push(q.id.clone()),
+                }
+            }
+            let mut body = steps_lines(&steps);
+            let newer = app
+                .snap
+                .plugins
+                .iter()
+                .filter(|q| new_version(app, q).is_some())
+                .count();
+            body.push(Line::raw(format!(
+                "마켓을 모두 다시 받은 뒤 플러그인 {}개를 차례로 업데이트해요. (지금 아는 새 버전 {newer}개)",
+                steps.len() - 1
+            )));
+            if !skipped.is_empty() {
+                body.push(Line::raw(format!(
+                    "이 폴더에서 보이는 설치 기록이 없어 건너뜀: {}",
+                    skipped.join(", ")
+                )));
+            }
+            body.push(restart_note());
+            app.confirm(
+                "모두 업데이트",
+                body,
+                "업데이트",
+                Pending::RunSteps {
+                    label: "모두 업데이트".into(),
+                    steps,
                 },
             );
         }
@@ -514,6 +579,24 @@ pub fn component_lines(p: &MarketPlugin) -> Vec<Line<'static>> {
         out.push(Line::raw("LSP 서버를 함께 띄워요."));
     }
     out
+}
+
+/// 여러 명령을 한 줄씩 보여 주고 빈 줄 하나.
+fn steps_lines(steps: &[Vec<String>]) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = steps
+        .iter()
+        .map(|argv| {
+            Line::from(vec![
+                Span::styled("$ ", ratatui::style::Style::new().fg(crate::ui::theme::DIM)),
+                Span::styled(
+                    argv.join(" "),
+                    ratatui::style::Style::new().fg(crate::ui::theme::GREEN),
+                ),
+            ])
+        })
+        .collect();
+    lines.push(Line::default());
+    lines
 }
 
 fn command_lines(argv: &[String]) -> Vec<Line<'static>> {

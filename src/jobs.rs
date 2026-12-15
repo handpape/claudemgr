@@ -15,7 +15,8 @@ pub enum JobState {
 #[derive(Clone, Debug)]
 pub struct Job {
     pub label: String,
-    pub argv: Vec<String>,
+    /// 차례로 실행할 명령들. 하나가 실패해도 나머지는 돌리고, 작업은 실패로 남긴다.
+    pub steps: Vec<Vec<String>>,
     pub state: JobState,
     /// stdout + stderr
     pub output: String,
@@ -24,11 +25,16 @@ pub struct Job {
 
 impl Job {
     pub fn command_line(&self) -> String {
-        self.argv.join(" ")
+        self.steps
+            .iter()
+            .map(|a| a.join(" "))
+            .collect::<Vec<_>>()
+            .join(" && ")
     }
 }
 
-type Finished = (usize, Result<std::process::Output, String>);
+/// (작업 번호, 결과 상태, stdout + stderr)
+type Finished = (usize, JobState, String);
 
 pub struct Jobs {
     list: Vec<Job>,
@@ -49,24 +55,23 @@ impl Default for Jobs {
 
 impl Jobs {
     pub fn spawn(&mut self, label: impl Into<String>, argv: Vec<String>) -> usize {
+        self.spawn_steps(label, vec![argv])
+    }
+
+    /// 명령 여러 개를 한 작업으로 차례로 실행한다.
+    pub fn spawn_steps(&mut self, label: impl Into<String>, steps: Vec<Vec<String>>) -> usize {
         let id = self.list.len();
         self.list.push(Job {
             label: label.into(),
-            argv: argv.clone(),
+            steps: steps.clone(),
             state: JobState::Running,
             output: String::new(),
             started: Instant::now(),
         });
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let result = match argv.split_first() {
-                Some((cmd, args)) => Command::new(cmd)
-                    .args(args)
-                    .output()
-                    .map_err(|e| e.to_string()),
-                None => Err("빈 명령".into()),
-            };
-            let _ = tx.send((id, result));
+            let (state, output) = run_steps(&steps);
+            let _ = tx.send((id, state, output));
         });
         id
     }
@@ -74,25 +79,12 @@ impl Jobs {
     /// 끝난 작업을 반영하고, 이번에 끝난 작업들을 돌려준다.
     pub fn poll(&mut self) -> Vec<Job> {
         let mut finished = Vec::new();
-        while let Ok((id, result)) = self.rx.try_recv() {
+        while let Ok((id, state, output)) = self.rx.try_recv() {
             let Some(job) = self.list.get_mut(id) else {
                 continue;
             };
-            match result {
-                Ok(out) => {
-                    job.output = format!(
-                        "{}{}",
-                        String::from_utf8_lossy(&out.stdout),
-                        String::from_utf8_lossy(&out.stderr)
-                    );
-                    job.state = if out.status.success() {
-                        JobState::Done
-                    } else {
-                        JobState::Failed(out.status.to_string())
-                    };
-                }
-                Err(e) => job.state = JobState::Failed(e),
-            }
+            job.state = state;
+            job.output = output;
             finished.push(job.clone());
         }
         finished
@@ -107,5 +99,61 @@ impl Jobs {
 
     pub fn list(&self) -> &[Job] {
         &self.list
+    }
+}
+
+fn run_steps(steps: &[Vec<String>]) -> (JobState, String) {
+    let mut output = String::new();
+    let mut failed: Option<String> = None;
+    for argv in steps {
+        let result = match argv.split_first() {
+            Some((cmd, args)) => Command::new(cmd)
+                .args(args)
+                .output()
+                .map_err(|e| e.to_string()),
+            None => Err("빈 명령".into()),
+        };
+        match result {
+            Ok(out) => {
+                output.push_str(&String::from_utf8_lossy(&out.stdout));
+                output.push_str(&String::from_utf8_lossy(&out.stderr));
+                if !out.status.success() && failed.is_none() {
+                    failed = Some(format!("{}: {}", argv.join(" "), out.status));
+                }
+            }
+            Err(e) => {
+                output.push_str(&format!("{}: {e}\n", argv.join(" ")));
+                failed.get_or_insert(e);
+            }
+        }
+    }
+    let state = match failed {
+        Some(why) => JobState::Failed(why),
+        None => JobState::Done,
+    };
+    (state, output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh(s: &str) -> Vec<String> {
+        vec!["sh".into(), "-c".into(), s.into()]
+    }
+
+    #[test]
+    fn steps_run_in_order_and_keep_going_after_failure() {
+        let (state, out) = run_steps(&[sh("echo a"), sh("echo b; exit 3"), sh("echo c")]);
+        assert_eq!(out, "a\nb\nc\n");
+        assert!(
+            matches!(state, JobState::Failed(why) if why.contains("exit 3") || why.contains("3"))
+        );
+    }
+
+    #[test]
+    fn all_ok_is_done() {
+        let (state, _) = run_steps(&[sh("true"), sh("true")]);
+        assert_eq!(state, JobState::Done);
     }
 }

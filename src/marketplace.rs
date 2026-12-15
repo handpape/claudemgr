@@ -8,6 +8,7 @@
 //! 플러그인을 바꾸는 일은 파일을 직접 건드리지 않고 `claude plugin` CLI 에 맡긴다.
 //! 옵션은 `claude plugin <cmd> --help` 로 확인한 것만 쓴다.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -235,6 +236,54 @@ pub fn install_for<'a>(all: &'a [(String, Install)], id: &str, cwd: &Path) -> Op
         .copied()
         .find(|i| mine(i) && i.scope != "user")
         .or_else(|| list.iter().copied().find(mine))
+}
+
+// ── 새 버전 ───────────────────────────────────────────────
+
+/// 받아 둔 마켓플레이스 사본 기준으로, 플러그인 id → 마켓에 있는 버전.
+/// 마켓 안에 있는 플러그인은 `plugin.json` 의 version 을 먼저 보고, 없으면 마켓 항목의 version.
+/// 원격(git · url) 플러그인은 마켓 항목에 version 이 있을 때만 알 수 있다.
+pub fn latest_versions(catalog: &Catalog) -> HashMap<String, String> {
+    catalog
+        .plugins
+        .iter()
+        .filter_map(|p| {
+            let from_manifest = p.local_dir.as_ref().and_then(|d| {
+                read_json(&d.join(".claude-plugin/plugin.json"))?
+                    .get("version")?
+                    .as_str()
+                    .map(String::from)
+            });
+            Some((p.id(), from_manifest.or_else(|| p.version.clone())?))
+        })
+        .collect()
+}
+
+/// `available` 이 `installed` 보다 새 버전인지. 숫자 점 형식(1.2.3, v1.2)이면 크기로,
+/// 아니면 문자열이 다르면 새 버전으로 본다. 설치 버전을 모르면(빈 값 · "unknown") 판단하지 않는다.
+pub fn is_newer(installed: &str, available: &str) -> bool {
+    let installed = installed.trim();
+    let available = available.trim();
+    if installed.is_empty() || installed == "unknown" || available.is_empty() {
+        return false;
+    }
+    match (version_parts(installed), version_parts(available)) {
+        (Some(a), Some(b)) => {
+            let n = a.len().max(b.len());
+            let pad = |v: &[u64]| {
+                (0..n)
+                    .map(|i| v.get(i).copied().unwrap_or(0))
+                    .collect::<Vec<_>>()
+            };
+            pad(&b) > pad(&a)
+        }
+        _ => installed != available,
+    }
+}
+
+fn version_parts(v: &str) -> Option<Vec<u64>> {
+    let core = v.trim_start_matches('v').split(['-', '+']).next()?;
+    core.split('.').map(|x| x.parse().ok()).collect()
 }
 
 // ── 명령 ──────────────────────────────────────────────────
@@ -523,5 +572,48 @@ mod tests {
         for bad in ["", "  ", "just-a-name", "a b/c"] {
             assert!(check_source(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn newer_versions() {
+        assert!(is_newer("0.2.3", "0.2.4"));
+        assert!(is_newer("0.9.0", "0.10.0"));
+        assert!(is_newer("1.0", "1.0.1"));
+        assert!(is_newer("v1.2.0", "1.3.0"));
+        assert!(!is_newer("0.2.4", "0.2.3"));
+        assert!(!is_newer("1.0.0", "1.0"));
+        assert!(!is_newer("1.0.0", "1.0.0"));
+        assert!(!is_newer("", "1.0.0"));
+        assert!(!is_newer("unknown", "1.0.0"));
+        assert!(is_newer("abc", "def"));
+    }
+
+    #[test]
+    fn latest_prefers_plugin_json() {
+        let dir = std::env::temp_dir().join(format!("claudemgr-latest-{}", std::process::id()));
+        let plug = dir.join("plugins/a/.claude-plugin");
+        fs::create_dir_all(&plug).unwrap();
+        fs::write(
+            plug.join("plugin.json"),
+            r#"{"name":"a","version":"0.3.0"}"#,
+        )
+        .unwrap();
+        let v: Value = serde_json::from_str(
+            r#"{"plugins":[
+                {"name":"a","source":"./plugins/a","version":"0.1.0"},
+                {"name":"b","source":{"source":"github","repo":"o/b"},"version":"2.0.0"},
+                {"name":"c","source":{"source":"github","repo":"o/c"}}
+            ]}"#,
+        )
+        .unwrap();
+        let cat = Catalog {
+            plugins: parse_marketplace("m", &dir, &v),
+            warnings: Vec::new(),
+        };
+        let latest = latest_versions(&cat);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(latest.get("a@m").map(String::as_str), Some("0.3.0"));
+        assert_eq!(latest.get("b@m").map(String::as_str), Some("2.0.0"));
+        assert!(!latest.contains_key("c@m"));
     }
 }

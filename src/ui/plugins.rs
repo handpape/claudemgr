@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table, Ta
 use super::common_lists::{dot_or, kv};
 use super::theme::*;
 use super::{bold, fg, panel, tilde};
-use crate::actions::plugins::{View, component_lines, is_installed};
+use crate::actions::plugins::{View, component_lines, is_installed, new_version};
 use crate::app::App;
 use crate::jobs::JobState;
 use crate::marketplace::{self, SCOPES};
@@ -481,7 +481,13 @@ fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
                 )),
                 Cell::from(p.name.clone()),
                 Cell::from(Span::styled(p.marketplace.clone(), fg(MUTED))),
-                Cell::from(p.version.clone()),
+                Cell::from(match new_version(app, p) {
+                    Some(v) => Line::from(vec![
+                        Span::raw(p.version.clone()),
+                        Span::styled(format!(" ↑{v}"), bold(YELLOW)),
+                    ]),
+                    None => Line::raw(p.version.clone()),
+                }),
                 dot_or(p.skills),
                 dot_or(p.commands),
                 dot_or(p.agents),
@@ -502,7 +508,7 @@ fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
         Constraint::Length(2),
         Constraint::Length(22),
         Constraint::Length(26),
-        Constraint::Length(9),
+        Constraint::Length(17),
         Constraint::Length(6),
         Constraint::Length(5),
         Constraint::Length(6),
@@ -510,12 +516,18 @@ fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
         Constraint::Min(6),
     ];
     let enabled = s.plugins.iter().filter(|p| p.enabled).count();
+    let newer = s
+        .plugins
+        .iter()
+        .filter(|p| new_version(app, p).is_some())
+        .count();
+    let mut title = format!("설치된 플러그인 {} · 켜짐 {enabled}", s.plugins.len());
+    if newer > 0 {
+        title.push_str(&format!(" · ↑ 새 버전 {newer} (U · A 로 업데이트)"));
+    }
     let table = Table::new(rows, widths)
         .header(header)
-        .block(panel(
-            format!("설치된 플러그인 {} · 켜짐 {enabled}", s.plugins.len()),
-            BLUE,
-        ))
+        .block(panel(title, BLUE))
         .row_highlight_style(Style::new().bg(SEL_BG))
         .highlight_symbol("▸ ");
     let mut state = TableState::default().with_selected(Some(app.selected()));
@@ -558,7 +570,13 @@ fn draw_installed(frame: &mut Frame, area: Rect, app: &App) {
     let mut info = vec![
         kv("ID", p.id.clone()),
         kv("상태", if p.enabled { "켜짐" } else { "꺼짐" }),
-        kv("버전", p.version.clone()),
+        kv(
+            "버전",
+            match new_version(app, p) {
+                Some(v) => format!("{} → 새 버전 {v} (U 로 업데이트)", p.version),
+                None => p.version.clone(),
+            },
+        ),
         kv("경로", tilde(&p.path, &s.home)),
         kv(
             "MCP",

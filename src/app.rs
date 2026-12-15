@@ -64,6 +64,11 @@ pub enum Pending {
         label: String,
         argv: Vec<String>,
     },
+    /// 외부 명령 여러 개를 한 작업으로 차례로 실행 (예: 마켓 업데이트 → 플러그인 업데이트)
+    RunSteps {
+        label: String,
+        steps: Vec<Vec<String>>,
+    },
     /// 마지막 변경 되돌리기
     Undo,
 }
@@ -100,7 +105,7 @@ pub struct App {
 impl App {
     pub fn new(cwd: PathBuf) -> Self {
         let snap = scan::scan(&cwd);
-        Self {
+        let mut app = Self {
             cwd,
             snap,
             tab: TAB_OVERVIEW,
@@ -114,7 +119,9 @@ impl App {
             plugins: Default::default(),
             after_yes: None,
             items_ui: Default::default(),
-        }
+        };
+        actions::plugins::refresh(&mut app);
+        app
     }
 
     pub fn reload(&mut self) {
@@ -275,6 +282,10 @@ impl App {
             }
             Pending::Run { label, argv } => {
                 self.jobs.spawn(label.clone(), argv);
+                Ok(format!("실행 중: {label}"))
+            }
+            Pending::RunSteps { label, steps } => {
+                self.jobs.spawn_steps(label.clone(), steps);
                 Ok(format!("실행 중: {label}"))
             }
             Pending::Undo => match self.history.pop() {
